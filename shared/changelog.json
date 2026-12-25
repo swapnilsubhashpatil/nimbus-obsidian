@@ -1,5 +1,14 @@
 [
   {
+    "version": "3.0.3",
+    "date": "2026-12-25",
+    "title": "Clearer limits",
+    "notes": [
+      "A file over your plan size now says how big it is and what your plan allows. Other files keep syncing.",
+      "When your account has all its devices, a new device tells you how to free a spot."
+    ]
+  },
+  {
     "version": "3.0.2",
     "date": "2026-12-25",
     "title": "Fixes from the Obsidian review",

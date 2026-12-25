@@ -662,7 +662,7 @@ export class SyncEngine {
     if (this.state.baseHashes[noteId] === hash) return { ok: true };
     const res = await this.api.putBlob(f.path, bytes, noteId, force ? null : this.state.baseHashes[noteId] ?? '');
     if ('error' in res) return { ok: false, reason: res.error };
-    if ('tooLarge' in res) return { ok: false, reason: 'too large for the server' };
+    if ('tooLarge' in res) return { ok: false, reason: res.tooLarge || 'too large for the server' };
     if ('conflict' in res) return { ok: await this.takeServerBlob(f.path, f), reason: 'conflict' };
     this.state.baseHashes[noteId] = res.hash;
     return { ok: true };

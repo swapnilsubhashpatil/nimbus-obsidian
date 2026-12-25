@@ -1,6 +1,6 @@
 {
   "name": "nimbus-obsidian",
-  "version": "3.0.2",
+  "version": "3.0.3",
   "description": "Give ChatGPT, Claude, and other AI apps access to your vault through Nimbus, with live sync across devices, presence, edit locks, and conflict merging.",
   "main": "main.js",
   "scripts": {

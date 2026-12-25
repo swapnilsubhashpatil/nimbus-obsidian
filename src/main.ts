@@ -1260,8 +1260,9 @@ export default class Nimbus extends Plugin {
   async loadSettings() {
     const raw: unknown = await this.loadData();
     const saved = raw as Persisted | null;
-    const known = Object.fromEntries(Object.entries(saved?.settings ?? {}).filter(([k]) => k in DEFAULT_SETTINGS));
-    this.settings = Object.assign({}, DEFAULT_SETTINGS, known);
+    const known: Record<string, unknown> = {};
+    for (const [k, v] of Object.entries(saved?.settings ?? {}) as [string, unknown][]) if (k in DEFAULT_SETTINGS) known[k] = v;
+    this.settings = { ...DEFAULT_SETTINGS, ...(known as Partial<NeoSettings>) };
     this.settings.realtimeUrl = this.settings.realtimeUrl.replace("//mcp-obsidian.heyswapnil.in/", "//nimbus.heyswapnil.in/");
     if (saved?.settings?.fabEnabled === undefined) this.settings.fabEnabled = Platform.isMobile;
     if (saved?.settings && saved.settings.onboarded === undefined) this.settings.onboarded = (saved.settings.realtimeSeq ?? 0) > 0;

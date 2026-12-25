@@ -92,7 +92,7 @@ export class SyncApi {
     return r.status === 200 && Array.isArray(r.data) ? r.data : null;
   }
 
-  async putBlob(path: string, bytes: ArrayBuffer, noteId: string | undefined, baseHash: string | null): Promise<{ hash: string } | { tooLarge: true } | { conflict: string } | { error: string }> {
+  async putBlob(path: string, bytes: ArrayBuffer, noteId: string | undefined, baseHash: string | null): Promise<{ hash: string } | { tooLarge: string } | { conflict: string } | { error: string }> {
     const q = `path=${encodeURIComponent(path)}&deviceId=${encodeURIComponent(this.deviceId())}${baseHash === null ? '' : `&baseHash=${encodeURIComponent(baseHash)}`}${noteId ? `&noteId=${encodeURIComponent(noteId)}` : ''}`;
     let res;
     try {
@@ -106,7 +106,11 @@ export class SyncApi {
     } catch {
       return { error: failReason(0, null) };
     }
-    if (res.status === 413) return { tooLarge: true };
+    if (res.status === 413) {
+      let error = '';
+      try { const e = (res.json as { error?: unknown })?.error; error = typeof e === 'string' ? e : ''; } catch { error = ''; }
+      return { tooLarge: error };
+    }
     if (res.status === 409) return { conflict: String((res.json as { hash?: string })?.hash ?? '') };
     if (res.status !== 200) {
       let data: unknown = null;

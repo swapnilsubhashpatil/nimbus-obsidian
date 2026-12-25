@@ -1,7 +1,7 @@
 {
   "id": "nimbus",
   "name": "Nimbus",
-  "version": "3.0.2",
+  "version": "3.0.3",
   "minAppVersion": "1.13.0",
   "description": "Give ChatGPT, Claude, and other AI apps access to your vault through Nimbus, with live sync across devices, presence, edit locks, and conflict merging.",
   "author": "Swapnil Patil",
