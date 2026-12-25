@@ -1,4 +1,4 @@
-import { App, Notice, PluginSettingTab, Setting, SettingDefinitionItem, SettingPage, requireApiVersion, setIcon } from 'obsidian';
+import { App, Notice, PluginSettingTab, Setting, SettingDefinitionItem, SettingPage, setIcon } from 'obsidian';
 import type Nimbus from './main';
 import { isExcluded } from './exclude';
 import { renderFolderTree } from './folderTree';
@@ -105,16 +105,10 @@ export class NeoSettingsTab extends PluginSettingTab {
     }
   }
 
-  private readonly paged = requireApiVersion('1.13.0');
-
   renderLive() {
     if (this.gate() !== this.gateSig) {
       this.gateSig = this.gate();
-      if (this.paged) this.update();
-      else if (this.liveEl?.isConnected) {
-        this.display();
-        return;
-      }
+      this.update();
     }
     if (this.liveEl?.isConnected) this.renderAccount();
     this.renderDevices();
@@ -272,8 +266,6 @@ export class NeoSettingsTab extends PluginSettingTab {
   }
 
   private buildAccount(parent: HTMLElement) {
-    const plugin = this.plugin;
-    const s = plugin.settings;
     const card = parent.createDiv({ cls: 'nimbus-account' });
     this.sections.account = card;
     this.liveEl = card.createDiv({ cls: 'nimbus-live' });
@@ -306,12 +298,6 @@ export class NeoSettingsTab extends PluginSettingTab {
       .addButton(b => b.setButtonText('Start tour').onClick(() => this.startTour()));
   }
 
-  private buildWhatsNew(parent: HTMLElement) {
-    new Setting(parent)
-      .setName("What's new")
-      .setDesc(`Changes in version ${this.plugin.manifest.version}.`)
-      .addButton(b => b.setButtonText('Show').onClick(() => new WhatsNewModal(this.app, this.plugin.manifest.version, '').open()));
-  }
 
   private buildDevices: Build = (body) => {
     this.devicesEl = body.createDiv({ cls: 'nimbus-devices' });
@@ -338,9 +324,9 @@ export class NeoSettingsTab extends PluginSettingTab {
     new Setting(body)
       .setName('Folders')
       .setDesc('Untick a folder to keep it on this device only.');
-    renderFolderTree(body.createDiv(), this.app, s.excludeFolders, (p) => isExcluded(p, this.app.vault.configDir, s.excludePaths), async (ex) => {
+    renderFolderTree(body.createDiv(), this.app, s.excludeFolders, (p) => isExcluded(p, this.app.vault.configDir, s.excludePaths), (ex) => {
       s.excludeFolders = ex;
-      await plugin.saveSettings();
+      void plugin.saveSettings();
     });
   };
 
@@ -396,7 +382,7 @@ export class NeoSettingsTab extends PluginSettingTab {
           s.fabEnabled = v;
           await plugin.saveSettings();
           plugin.refreshWidgets();
-          if (this.paged) this.update();
+          this.update();
         }));
   };
 
@@ -414,7 +400,6 @@ export class NeoSettingsTab extends PluginSettingTab {
   }
 
   getSettingDefinitions(): SettingDefinitionItem[] {
-    if (!this.paged) return [];
     const page = (name: string, desc: string, value: () => string, build: (body: HTMLElement, rerender: () => void) => void): SettingDefinitionItem => ({
       type: 'page',
       name,
@@ -437,6 +422,7 @@ export class NeoSettingsTab extends PluginSettingTab {
         host.className = 'nimbus-settings nimbus-account-host';
         this.sections = {};
         this.buildAccount(host);
+        this.maybeTour();
         return () => { window.clearInterval(this.liveTimer); this.liveEl = undefined; };
       } },
       { name: 'Device name', desc: 'How this device shows on your other devices and in the dashboard.', aliases: ['rename'], render: (setting) => this.buildDeviceName(setting) },
@@ -452,26 +438,9 @@ export class NeoSettingsTab extends PluginSettingTab {
     ];
   }
 
-  display() {
-    const { containerEl } = this;
-    containerEl.empty();
-    containerEl.addClass('nimbus-settings');
-    this.sections = {};
+  private maybeTour() {
     const s = this.plugin.settings;
-    const reason = this.gate();
-    this.buildAccount(containerEl);
-    this.buildDeviceName(new Setting(containerEl));
-    this.buildDevices(this.section(containerEl, 'devices', 'Devices', reason));
-    this.buildSync(this.section(containerEl, 'sync', 'What syncs', reason));
-    this.buildBackups(this.section(containerEl, 'backups', 'Backups', reason));
-    this.buildSettingsSync(this.section(containerEl, 'settings-sync', 'Settings sync', reason), () => this.display());
-    this.buildAppearance(this.section(containerEl, 'appearance', 'Appearance', reason));
-    const more = this.section(containerEl, 'whats-new', null, null);
-    this.buildWhatsNew(more);
-    this.buildTour(new Setting(more));
-
-    if (!reason && !s.tourDone && this.plugin.connectionState() === 'open' && s.onboarded) {
-      window.setTimeout(() => { if (!s.tourDone) this.startTour(); }, 400);
-    }
+    if (s.tourDone || this.gate() || this.plugin.connectionState() !== 'open' || !s.onboarded) return;
+    window.setTimeout(() => { if (!s.tourDone) this.startTour(); }, 400);
   }
 }

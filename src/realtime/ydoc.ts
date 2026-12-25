@@ -49,7 +49,7 @@ export type LocalDoc<V> = {
   origins: Map<unknown, V>;
   closing: boolean;
   dead: boolean;
-  openTimer: ReturnType<typeof setTimeout> | null;
+  openTimer: number | null;
   resyncs: number[];
 };
 
@@ -65,7 +65,7 @@ export class YManager<V> {
   private flushing = new Set<string>();
   private binding = new Set<V>();
   private tries = new Map<string, number>();
-  private closeTimers = new Map<string, ReturnType<typeof setTimeout>>();
+  private closeTimers = new Map<string, number>();
   private pendingClose = new Set<LocalDoc<V>>();
   private work: Promise<unknown> = Promise.resolve();
 
@@ -81,7 +81,7 @@ export class YManager<V> {
 
   async textHash(path: string): Promise<string | null> {
     const ld = this.docs.get(this.livePath(path) ?? path);
-    return ld ? sha256(ld.text.toString()) : null;
+    return ld ? sha256(ld.text.toJSON()) : null;
   }
 
   settled(): Promise<unknown> {
@@ -113,7 +113,7 @@ export class YManager<V> {
 
   stop() {
     for (const ld of [...this.docs.values()]) this.destroy(ld);
-    for (const t of this.closeTimers.values()) clearTimeout(t);
+    for (const t of this.closeTimers.values()) window.clearTimeout(t);
     this.closeTimers.clear();
     this.views.clear();
     this.aliases.clear();
@@ -259,7 +259,7 @@ export class YManager<V> {
     if (!this.host.ready()) return;
     this.requested.set(ld.path, ld);
     this.clearOpenTimer(ld);
-    ld.openTimer = setTimeout(() => {
+    ld.openTimer = window.setTimeout(() => {
       ld.openTimer = null;
       if (ld.dead || ld.synced || this.docs.get(ld.path) !== ld || !this.host.ready()) return;
       void this.fallbackFlush(ld);
@@ -274,7 +274,7 @@ export class YManager<V> {
   }
 
   private clearOpenTimer(ld: LocalDoc<V>) {
-    if (ld.openTimer) clearTimeout(ld.openTimer);
+    if (ld.openTimer) window.clearTimeout(ld.openTimer);
     ld.openTimer = null;
   }
 
@@ -283,14 +283,14 @@ export class YManager<V> {
     const view = ld.origins.get(origin);
     if (view !== undefined && this.pathOf(view) !== ld.path) {
       ld.dead = true;
-      setTimeout(() => this.reset(ld), 0);
+      window.setTimeout(() => this.reset(ld), 0);
       return;
     }
     if (!ld.synced || !ld.noteId || !this.host.ready()) return;
     const b64 = toBase64(update);
     if (b64.length > YUPDATE_MAX_B64) {
       ld.dead = true;
-      setTimeout(() => void this.fallbackFlush(ld), 0);
+      window.setTimeout(() => void this.fallbackFlush(ld), 0);
       return;
     }
     this.host.send({ type: 'doc-update', noteId: ld.noteId, update: b64 });
@@ -324,7 +324,7 @@ export class YManager<V> {
       void this.fallbackFlush(ld);
       return;
     }
-    if (ld.text.toString().includes('\r')) {
+    if (ld.text.toJSON().includes('\r')) {
       this.v1Only.add(ld.path);
       if (this.host.ready()) this.host.send({ type: 'doc-close', noteId: msg.noteId });
       this.release(ld, 'modify');
@@ -362,7 +362,7 @@ export class YManager<V> {
       return;
     }
     if (!ld.views.size) return;
-    const text = ld.text.toString();
+    const text = ld.text.toJSON();
     for (const view of ld.views) {
       if (this.host.viewText(view) === text) continue;
       if (text.includes('\r')) this.v1Only.add(ld.path);
@@ -460,7 +460,7 @@ export class YManager<V> {
   private closeIfHidden(path: string) {
     if (!this.docs.has(path) || this.shown(path)) return;
     this.cancelClose(path);
-    this.closeTimers.set(path, setTimeout(() => {
+    this.closeTimers.set(path, window.setTimeout(() => {
       this.closeTimers.delete(path);
       this.close(path);
     }, CLOSE_AFTER_MS));
@@ -468,7 +468,7 @@ export class YManager<V> {
 
   private cancelClose(path: string) {
     const t = this.closeTimers.get(path);
-    if (t) clearTimeout(t);
+    if (t) window.clearTimeout(t);
     this.closeTimers.delete(path);
   }
 
@@ -483,7 +483,7 @@ export class YManager<V> {
   }
 
   private bindLater(view: V, ld: LocalDoc<V>) {
-    setTimeout(() => void this.bind(view, ld), 0);
+    window.setTimeout(() => void this.bind(view, ld), 0);
   }
 
   private bindable(view: V, ld: LocalDoc<V>): boolean {
@@ -495,7 +495,7 @@ export class YManager<V> {
     this.binding.add(view);
     try {
       const before = this.host.viewText(view);
-      if (before !== ld.text.toString()) {
+      if (before !== ld.text.toJSON()) {
         const clean = (await sha256(before)) === this.host.engine.baseHashOf(ld.path);
         if (!this.bindable(view, ld)) return;
         if (this.host.viewText(view) !== before) {
@@ -506,8 +506,8 @@ export class YManager<V> {
           void this.fallbackFlush(ld);
           return;
         }
-        this.host.setText(view, ld.text.toString());
-        if (this.host.viewText(view) !== ld.text.toString()) {
+        this.host.setText(view, ld.text.toJSON());
+        if (this.host.viewText(view) !== ld.text.toJSON()) {
           void this.fallbackFlush(ld);
           return;
         }
@@ -532,7 +532,7 @@ export class YManager<V> {
     const path = ld.path;
     const n = (this.tries.get(path) ?? 0) + 1;
     this.tries.set(path, n);
-    const text = ld.text.toString();
+    const text = ld.text.toJSON();
     if (this.docs.get(path) === ld) this.destroy(ld);
     else ld.dead = true;
     if (n > MAX_TRIES) this.v1Only.add(path);
@@ -553,7 +553,7 @@ export class YManager<V> {
 
   private release(ld: LocalDoc<V>, op: OpType) {
     const path = ld.path;
-    const text = ld.views.size ? ld.text.toString() : this.editorText(path) ?? (ld.everSynced ? ld.text.toString() : null);
+    const text = ld.views.size ? ld.text.toJSON() : this.editorText(path) ?? (ld.everSynced ? ld.text.toJSON() : null);
     this.destroy(ld);
     if (text === null) {
       this.host.engine.markPending(path, op);

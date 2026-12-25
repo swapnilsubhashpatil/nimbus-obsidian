@@ -18,16 +18,16 @@ export function yEditorExtension(report: (view: EditorView, path: string | null)
     tr.annotation(ySyncAnnotation) ? { annotations: Transaction.addToHistory.of(false) } : null);
   const tracker = ViewPlugin.define((view) => {
     let path = viewPath(view);
-    setTimeout(() => report(view, path), 0);
+    window.setTimeout(() => report(view, path), 0);
     return {
       update(update) {
         const next = viewPath(update.view);
         if (next === path) return;
         path = next;
-        setTimeout(() => report(update.view, next), 0);
+        window.setTimeout(() => report(update.view, next), 0);
       },
       destroy() {
-        setTimeout(() => gone(view), 0);
+        window.setTimeout(() => gone(view), 0);
       },
     };
   });

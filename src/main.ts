@@ -70,11 +70,11 @@ export default class Nimbus extends Plugin {
   private lockTtlMs = 15000;
   private activePath: string | null = null;
   private saveState: 'idle' | 'saving' | 'saved' = 'idle';
-  private leaseTimer?: ReturnType<typeof setInterval>;
-  private lockSweep?: ReturnType<typeof setInterval>;
-  private idleTimer?: ReturnType<typeof setTimeout>;
-  private savedTimer?: ReturnType<typeof setTimeout>;
-  private savingTimer?: ReturnType<typeof setTimeout>;
+  private leaseTimer?: number;
+  private lockSweep?: number;
+  private idleTimer?: number;
+  private savedTimer?: number;
+  private savingTimer?: number;
   private barEl?: HTMLElement;
   private fabEl?: HTMLElement;
   private snapLayerEl?: HTMLElement;
@@ -86,7 +86,7 @@ export default class Nimbus extends Plugin {
   private dragging = false;
   private lastBarSig = '';
   private lastFabSig = '';
-  private liveTimers = new Map<string, ReturnType<typeof setTimeout>>();
+  private liveTimers = new Map<string, number>();
   private liveContent = new Map<string, string>();
   private signedOutByDashboard = false;
   private rejected = '';
@@ -123,9 +123,9 @@ export default class Nimbus extends Plugin {
       window.setTimeout(() => void this.runBackup(), 60000);
     });
     this.registerInterval(window.setInterval(() => void this.runBackup(), 60 * 60000));
-    this.registerDomEvent(document, 'beforeinput', (e) => this.guardInput(e), true);
-    this.registerDomEvent(document, 'paste', (e) => this.guardInput(e), true);
-    this.registerDomEvent(document, 'keydown', (e) => {
+    this.registerDomEvent(activeDocument, 'beforeinput', (e) => this.guardInput(e), true);
+    this.registerDomEvent(activeDocument, 'paste', (e) => this.guardInput(e), true);
+    this.registerDomEvent(activeDocument, 'keydown', (e) => {
       if (e.key !== 'Escape') return;
       if (this.popoverEl) this.closePopover();
       if (this.fabOpen) { this.fabOpen = false; this.renderFab(); }
@@ -473,8 +473,8 @@ export default class Nimbus extends Plugin {
     this.rejected = '';
     this.vaultMismatch = false;
     this.lockHolders.clear();
-    clearInterval(this.leaseTimer);
-    clearInterval(this.lockSweep);
+    window.clearInterval(this.leaseTimer);
+    window.clearInterval(this.lockSweep);
     const { realtimeEnabled, realtimeUrl, realtimeToken } = this.settings;
     if (!realtimeEnabled || !realtimeUrl || !realtimeToken) {
       this.connection = 'closed';
@@ -536,14 +536,14 @@ export default class Nimbus extends Plugin {
       probe: () => this.engine.api.probe(),
     });
     this.realtime.start();
-    this.leaseTimer = setInterval(() => {
+    this.leaseTimer = window.setInterval(() => {
       if (this.activePath && this.realtime) {
         const lock = this.lockHolders.get(this.activePath);
         const quiet = this.ymgr.isBound(this.activePath) && !this.v1Present();
         if (lock && lock.holder.deviceId === this.selfId && !quiet) this.realtime.send({ type: 'lock', path: this.activePath });
       }
     }, 8000);
-    this.lockSweep = setInterval(() => {
+    this.lockSweep = window.setInterval(() => {
       const now = Date.now();
       let changed = false;
       for (const [path, lock] of this.lockHolders) {
@@ -595,8 +595,8 @@ export default class Nimbus extends Plugin {
     if (this.exclude(path)) return;
     this.liveContent.set(path, content);
     const existing = this.liveTimers.get(path);
-    if (existing) clearTimeout(existing);
-    this.liveTimers.set(path, setTimeout(() => {
+    if (existing) window.clearTimeout(existing);
+    this.liveTimers.set(path, window.setTimeout(() => {
       this.liveTimers.delete(path);
       const c = this.liveContent.get(path);
       this.liveContent.delete(path);
@@ -633,8 +633,8 @@ export default class Nimbus extends Plugin {
       return;
     }
     this.realtime.send({ type: 'lock', path });
-    clearTimeout(this.idleTimer);
-    this.idleTimer = setTimeout(() => {
+    window.clearTimeout(this.idleTimer);
+    this.idleTimer = window.setTimeout(() => {
       if (this.activePath && this.realtime) this.realtime.send({ type: 'unlock', path: this.activePath });
     }, 12000);
   }
@@ -677,18 +677,18 @@ export default class Nimbus extends Plugin {
 
   setSaveState(state: 'idle' | 'saving' | 'saved') {
     this.saveState = state;
-    clearTimeout(this.savedTimer);
-    clearTimeout(this.savingTimer);
+    window.clearTimeout(this.savedTimer);
+    window.clearTimeout(this.savingTimer);
     if (state === 'saving') {
       this.savingVisible = false;
       this.renderBar();
-      this.savingTimer = setTimeout(() => { this.savingVisible = true; this.renderBar(); }, 400);
+      this.savingTimer = window.setTimeout(() => { this.savingVisible = true; this.renderBar(); }, 400);
       return;
     }
     this.savingVisible = false;
     this.renderBar();
     if (state === 'saved') {
-      this.savedTimer = setTimeout(() => {
+      this.savedTimer = window.setTimeout(() => {
         this.saveState = 'idle';
         this.renderBar();
       }, 2500);
@@ -740,7 +740,7 @@ export default class Nimbus extends Plugin {
     }
     if (!this.fabEl || !this.fabEl.isConnected) {
       this.fabEl?.remove();
-      this.fabEl = document.body.createDiv({ cls: 'nimbus-fab-wrap' });
+      this.fabEl = activeDocument.body.createDiv({ cls: 'nimbus-fab-wrap' });
       this.lastFabSig = '';
       if (this.isMobile()) this.fabEl.addClass('is-mobile');
     }
@@ -767,19 +767,19 @@ export default class Nimbus extends Plugin {
         onMove(ev.clientX, ev.clientY, grabDX, grabDY);
       };
       const up = () => {
-        document.removeEventListener('pointermove', move, true);
-        document.removeEventListener('pointerup', up, true);
-        document.removeEventListener('pointercancel', up, true);
+        activeDocument.removeEventListener('pointermove', move, true);
+        activeDocument.removeEventListener('pointerup', up, true);
+        activeDocument.removeEventListener('pointercancel', up, true);
         onEnd(moved);
         if (moved) {
           const swallow = (ce: MouseEvent) => { ce.stopPropagation(); ce.preventDefault(); handle.removeEventListener('click', swallow, true); };
           handle.addEventListener('click', swallow, true);
-          setTimeout(() => handle.removeEventListener('click', swallow, true), 60);
+          window.setTimeout(() => handle.removeEventListener('click', swallow, true), 60);
         }
       };
-      document.addEventListener('pointermove', move, true);
-      document.addEventListener('pointerup', up, true);
-      document.addEventListener('pointercancel', up, true);
+      activeDocument.addEventListener('pointermove', move, true);
+      activeDocument.addEventListener('pointerup', up, true);
+      activeDocument.addEventListener('pointercancel', up, true);
     });
   }
 
@@ -873,15 +873,11 @@ export default class Nimbus extends Plugin {
     const height = window.innerHeight;
     const th = this.isMobile() ? 52 : 44;
     const top = this.fabTop(height, th);
-    wrap.setCssStyles({ left: 'auto' });
-    wrap.setCssStyles({ right: `${this.fabRightEdge()}px` });
-    if (openDown) {
-      wrap.setCssStyles({ top: `${top}px` });
-      wrap.setCssStyles({ bottom: 'auto' });
-    } else {
-      wrap.setCssStyles({ top: 'auto' });
-      wrap.setCssStyles({ bottom: `${Math.max(0, height - (top + th))}px` });
-    }
+    wrap.setCssProps({
+      '--nimbus-fab-right': `${this.fabRightEdge()}px`,
+      '--nimbus-fab-top': openDown ? `${top}px` : 'auto',
+      '--nimbus-fab-bottom': openDown ? 'auto' : `${Math.max(0, height - (top + th))}px`,
+    });
   }
 
   private displayName(p: Peer): string {
@@ -986,10 +982,10 @@ export default class Nimbus extends Plugin {
     const off = (e: MouseEvent) => {
       if (this.popoverEl && !this.popoverEl.contains(e.target as Node) && !anchor.contains(e.target as Node)) {
         this.closePopover();
-        document.removeEventListener('mousedown', off, true);
+        activeDocument.removeEventListener('mousedown', off, true);
       }
     };
-    setTimeout(() => document.addEventListener('mousedown', off, true), 0);
+    window.setTimeout(() => activeDocument.addEventListener('mousedown', off, true), 0);
   }
 
   private togglePresencePopover(anchor: HTMLElement) {
@@ -1135,14 +1131,12 @@ export default class Nimbus extends Plugin {
         this.dragging = true;
         triggerOff = trigger.getBoundingClientRect().top - wrap.getBoundingClientRect().top;
         wrap.addClass('is-dragging');
-        wrap.setCssStyles({ left: 'auto' });
-        wrap.setCssStyles({ bottom: 'auto' });
-        wrap.setCssStyles({ right: `${this.fabRightEdge()}px` });
+        wrap.setCssProps({ '--nimbus-fab-bottom': 'auto', '--nimbus-fab-right': `${this.fabRightEdge()}px` });
       },
       (_cx, cy, _gx, gy) => {
         const height = window.innerHeight;
         const top = cy - gy - triggerOff;
-        wrap.setCssStyles({ top: `${Math.max(0, Math.min(top, height - 44))}px` });
+        wrap.setCssProps({ '--nimbus-fab-top': `${Math.max(0, Math.min(top, height - 44))}px` });
         const frac = Math.max(0, Math.min((top + triggerOff) / Math.max(height, 1), 1));
         wrap.toggleClass('nimbus-open-down', this.fabOpen && frac < 0.5);
       },
@@ -1190,21 +1184,21 @@ export default class Nimbus extends Plugin {
     if (this.conflictModal?.path === c.path) this.conflictModal.modal.update(c.mine, c.theirs);
   }
 
-  async onunload() {
+  onunload() {
     if (this.activePath) this.realtime?.send({ type: 'unlock', path: this.activePath });
     this.realtime?.stop();
     this.engine.stop();
     this.ymgr.stop();
-    clearInterval(this.leaseTimer);
-    clearInterval(this.lockSweep);
-    clearTimeout(this.idleTimer);
-    clearTimeout(this.savedTimer);
-    clearTimeout(this.savingTimer);
+    window.clearInterval(this.leaseTimer);
+    window.clearInterval(this.lockSweep);
+    window.clearTimeout(this.idleTimer);
+    window.clearTimeout(this.savedTimer);
+    window.clearTimeout(this.savingTimer);
     this.barEl?.remove();
     this.fabEl?.remove();
     this.hideSnapPoints();
     this.closePopover();
-    await this.saveSettings();
+    void this.saveSettings();
   }
 
   private registerEvents() {
@@ -1264,7 +1258,8 @@ export default class Nimbus extends Plugin {
   }
 
   async loadSettings() {
-    const saved = await this.loadData() as Persisted | null;
+    const raw: unknown = await this.loadData();
+    const saved = raw as Persisted | null;
     const known = Object.fromEntries(Object.entries(saved?.settings ?? {}).filter(([k]) => k in DEFAULT_SETTINGS));
     this.settings = Object.assign({}, DEFAULT_SETTINGS, known);
     this.settings.realtimeUrl = this.settings.realtimeUrl.replace("//mcp-obsidian.heyswapnil.in/", "//nimbus.heyswapnil.in/");

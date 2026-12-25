@@ -13,7 +13,7 @@ export function reasonFor(status: number, serverMessage?: unknown): string {
 }
 
 export function describe(e: unknown): string {
-  const msg = e instanceof Error ? e.message : String(e ?? '');
+  const msg = e instanceof Error ? e.message : typeof e === 'string' ? e : '';
   if (/net::|network|failed to fetch|ENOTFOUND|ECONNREFUSED|ETIMEDOUT|timed out/i.test(msg)) return reasonFor(0);
   if (/ENOSPC|quota/i.test(msg)) return 'Your device is out of storage. Free some space and try again.';
   if (/EACCES|EPERM|permission/i.test(msg)) return 'Obsidian could not write the file. Check the vault folder permissions.';

@@ -21,8 +21,8 @@ export class SpotlightTour {
 
   start() {
     if (this.root || !this.steps.length) return;
-    this.returnFocus = document.activeElement;
-    this.root = document.body.createDiv({ cls: 'nimbus-tour' });
+    this.returnFocus = activeDocument.activeElement;
+    this.root = activeDocument.body.createDiv({ cls: 'nimbus-tour' });
     this.hole = this.root.createDiv({ cls: 'nimbus-tour-hole' });
     this.card = this.root.createDiv({ cls: 'nimbus-tour-card' });
     this.card.setAttr('role', 'dialog');
@@ -31,7 +31,7 @@ export class SpotlightTour {
     this.card.tabIndex = -1;
     window.addEventListener('keydown', this.onKey, true);
     window.addEventListener('resize', this.onMove);
-    document.addEventListener('scroll', this.onMove, true);
+    activeDocument.addEventListener('scroll', this.onMove, true);
     this.show(0);
   }
 
@@ -39,11 +39,11 @@ export class SpotlightTour {
     if (!this.root) return;
     window.removeEventListener('keydown', this.onKey, true);
     window.removeEventListener('resize', this.onMove);
-    document.removeEventListener('scroll', this.onMove, true);
+    activeDocument.removeEventListener('scroll', this.onMove, true);
     window.cancelAnimationFrame(this.frame);
     this.root.remove();
     this.root = this.hole = this.card = undefined;
-    if (this.returnFocus instanceof HTMLElement && this.returnFocus.isConnected) this.returnFocus.focus();
+    if (this.returnFocus?.instanceOf(HTMLElement) && this.returnFocus.isConnected) this.returnFocus.focus();
     this.onEnd(finished);
   }
 
@@ -117,12 +117,12 @@ export class SpotlightTour {
     } else if (e.key === 'Tab') {
       const buttons = Array.from(card.querySelectorAll('button'));
       if (!buttons.length) return;
-      const at = buttons.indexOf(document.activeElement as HTMLButtonElement);
+      const at = buttons.indexOf(activeDocument.activeElement as HTMLButtonElement);
       const next = e.shiftKey ? (at <= 0 ? buttons.length - 1 : at - 1) : (at + 1) % buttons.length;
       buttons[next].focus();
     } else if (e.key === 'Enter' || e.key === ' ') {
-      if (!card.contains(document.activeElement)) return;
-      (document.activeElement as HTMLElement).click();
+      if (!card.contains(activeDocument.activeElement)) return;
+      (activeDocument.activeElement as HTMLElement).click();
     } else return;
     e.preventDefault();
     e.stopImmediatePropagation();

@@ -13,8 +13,8 @@ type Dmp = {
   Patch_DeleteThreshold: number;
 };
 
-export const DmpCtor = (((DiffMatchPatch as unknown as { diff_match_patch?: new () => Dmp }).diff_match_patch)
-  ?? (DiffMatchPatch as unknown as new () => Dmp)) as new () => Dmp;
+const dmpModule = DiffMatchPatch as unknown as { diff_match_patch?: new () => Dmp } & (new () => Dmp);
+export const DmpCtor: new () => Dmp = dmpModule.diff_match_patch ?? dmpModule;
 
 export type MergeResult = { clean: true; text: string } | { clean: false };
 

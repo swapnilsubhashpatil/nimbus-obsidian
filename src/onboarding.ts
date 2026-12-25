@@ -51,7 +51,7 @@ export class OnboardingModal extends Modal {
     server.createSpan({ text: `Server ${this.host.server() || 'unknown'}. Only continue if this is your Nimbus server.` });
     contentEl.createEl('p', { cls: 'nimbus-ob-sub', text: 'Choose what this device syncs. Unticked folders stay local only. You can change this later in settings.' });
     const tree = contentEl.createDiv();
-    renderFolderTree(tree, this.host.app, this.host.settings.excludeFolders, this.host.hidden, (ex) => {
+    renderFolderTree(tree, this.host.app, this.host.settings.excludeFolders, (p) => this.host.hidden(p), (ex) => {
       this.host.settings.excludeFolders = ex;
       void this.host.save();
     });

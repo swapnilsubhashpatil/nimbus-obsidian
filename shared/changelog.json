@@ -1,5 +1,16 @@
 [
   {
+    "version": "3.0.2",
+    "date": "2026-12-25",
+    "title": "Fixes from the Obsidian review",
+    "notes": [
+      "Nimbus now needs Obsidian 1.13 or newer.",
+      "Works in pop-out windows.",
+      "Files Nimbus removes go where your Obsidian settings send deleted files.",
+      "The settings tour starts on its own the first time you open settings."
+    ]
+  },
+  {
     "version": "3.0.1",
     "date": "2026-12-25",
     "title": "Clearer settings",

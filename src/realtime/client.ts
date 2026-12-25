@@ -32,7 +32,7 @@ export class RealtimeClient {
   private held = false;
   private state: ConnectionState = 'closed';
   private wake = () => this.reconnectNow();
-  private visible = () => { if (document.visibilityState === 'visible') this.reconnectNow(); };
+  private visible = () => { if (activeDocument.visibilityState === 'visible') this.reconnectNow(); };
 
   constructor(private url: string, private token: string, private handlers: RealtimeHandlers) {}
 
@@ -48,7 +48,7 @@ export class RealtimeClient {
     this.closed = false;
     window.addEventListener('online', this.wake);
     window.addEventListener('focus', this.wake);
-    document.addEventListener('visibilitychange', this.visible);
+    activeDocument.addEventListener('visibilitychange', this.visible);
     this.watchdog = window.setInterval(() => this.check(), WATCHDOG_MS);
     this.connect();
   }
@@ -57,7 +57,7 @@ export class RealtimeClient {
     this.closed = true;
     window.removeEventListener('online', this.wake);
     window.removeEventListener('focus', this.wake);
-    document.removeEventListener('visibilitychange', this.visible);
+    activeDocument.removeEventListener('visibilitychange', this.visible);
     window.clearTimeout(this.timer);
     window.clearTimeout(this.connectTimer);
     window.clearInterval(this.watchdog);
@@ -148,7 +148,7 @@ export class RealtimeClient {
       else if (msg.type === 'vault-mismatch') this.handlers.onVaultMismatch();
       else if (msg.type === 'presence') this.handlers.onPresence(msg.self, msg.peers);
       else if (msg.type === 'lock') this.handlers.onLock(msg.path, msg.holder, msg.ttlMs);
-      else if (typeof msg.type === 'string' && msg.type.startsWith('doc-')) this.handlers.onDoc(msg as YServerMessage);
+      else if (typeof msg.type === 'string' && msg.type.startsWith('doc-')) this.handlers.onDoc(msg);
     };
     ws.onclose = (event) => {
       window.clearTimeout(this.connectTimer);

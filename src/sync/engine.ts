@@ -291,7 +291,7 @@ export class SyncEngine {
 
   private async trashLocal(file: TFile) {
     this.expected.set(file.path, 'deleted');
-    await this.app.vault.trash(file, true);
+    await this.app.fileManager.trashFile(file);
     delete this.state.snapshot[file.path];
     window.setTimeout(() => this.expected.delete(file.path), 15000);
   }
@@ -744,7 +744,7 @@ export class SyncEngine {
     for (const f of this.app.vault.getFiles()) {
       if (f.name.includes('.sync-conflict-')) {
         try {
-          await this.app.vault.trash(f, true);
+          await this.app.fileManager.trashFile(f);
           n += 1;
         } catch {
           continue;
@@ -755,7 +755,7 @@ export class SyncEngine {
   }
 
   nextConflict(): Conflict | undefined {
-    return this.conflicts.values().next().value as Conflict | undefined;
+    return this.conflicts.values().next().value;
   }
 
   hasConflict(path: string): boolean {

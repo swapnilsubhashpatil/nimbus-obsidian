@@ -1,7 +1,9 @@
 import { App, Modal } from 'obsidian';
 import changelog from '@shared/changelog.json';
 
-const NOTES: [string, string[]][] = changelog.map((e) => [e.version, e.notes]);
+type Entry = { version: string; notes: string[] };
+const entries: unknown = changelog;
+const NOTES: [string, string[]][] = (entries as Entry[]).map((e) => [e.version, e.notes]);
 
 const parts = (v: string) => v.split('.').map((n) => parseInt(n, 10) || 0);
 

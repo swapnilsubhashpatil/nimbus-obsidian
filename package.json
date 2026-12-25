@@ -1,13 +1,14 @@
 {
   "name": "nimbus-obsidian",
-  "version": "3.0.1",
+  "version": "3.0.2",
   "description": "Give ChatGPT, Claude, and other AI apps access to your vault through Nimbus, with live sync across devices, presence, edit locks, and conflict merging.",
   "main": "main.js",
   "scripts": {
     "build": "node esbuild.config.mjs production",
     "dev": "node esbuild.config.mjs",
     "typecheck": "tsc --noEmit",
-    "check": "node --import tsx checks/merge.check.ts && node --import tsx checks/retention.check.ts && node --import tsx checks/errors.check.ts && node --import tsx checks/settingsSync.check.ts && node --import tsx checks/conflict.check.ts && node --import tsx checks/yjs.check.ts"
+    "check": "node --import tsx checks/merge.check.ts && node --import tsx checks/retention.check.ts && node --import tsx checks/errors.check.ts && node --import tsx checks/settingsSync.check.ts && node --import tsx checks/conflict.check.ts && node --import tsx checks/yjs.check.ts",
+    "lint": "eslint src"
   },
   "keywords": [
     "obsidian",
@@ -20,11 +21,15 @@
   "devDependencies": {
     "@codemirror/state": "6.5.0",
     "@codemirror/view": "6.38.6",
+    "@eslint/js": "^9.39.5",
     "@types/node": "^25.6.0",
     "esbuild": "^0.28.0",
+    "eslint": "^9.39.5",
+    "eslint-plugin-obsidianmd": "^0.6.0",
     "obsidian": "^1.13.1",
     "tsx": "^4.19.2",
-    "typescript": "^5.7.2"
+    "typescript": "^5.7.2",
+    "typescript-eslint": "^8.77.0"
   },
   "dependencies": {
     "@types/diff-match-patch": "^1.0.36",

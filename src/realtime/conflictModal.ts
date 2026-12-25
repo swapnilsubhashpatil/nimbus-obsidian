@@ -129,7 +129,7 @@ export class MergeConflictModal extends Modal {
     this.segs = buildSegments(mine, theirs);
     for (const seg of this.segs) {
       if (seg.kind !== 'change') continue;
-      const match = prev.find((p) => p.kind === 'change' && p.mine === seg.mine && p.theirs === seg.theirs) as Segment | undefined;
+      const match = prev.find((p) => p.kind === 'change' && p.mine === seg.mine && p.theirs === seg.theirs);
       if (match && match.kind === 'change') seg.choice = match.choice;
     }
     if (!this.optionsEl) return;
