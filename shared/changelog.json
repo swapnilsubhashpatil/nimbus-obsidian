@@ -1,5 +1,17 @@
 [
   {
+    "version": "3.1.0",
+    "date": "2026-12-25",
+    "title": "Less to manage",
+    "notes": [
+      "The floating button is gone. Sync runs on its own, and the status pill in each note shows who is here and whether your edits are saved.",
+      "The ribbon icon opens your dashboard.",
+      "New command: See what your AI changed.",
+      "Fix sync errors and Resolve conflicts show in the command list only when there is something to fix.",
+      "The manual sync commands are gone."
+    ]
+  },
+  {
     "version": "3.0.3",
     "date": "2026-12-25",
     "title": "Clearer limits",

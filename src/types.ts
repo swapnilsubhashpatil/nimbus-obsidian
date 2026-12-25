@@ -1,5 +1,4 @@
 export type WidgetAnchor = 'top-right' | 'top-left' | 'top-center' | 'bottom-right' | 'bottom-left';
-export type FabAction = 'resync' | 'fixErrors' | 'reconnect' | 'dashboard' | 'pushAll' | 'pullAll' | 'reconcile';
 
 export interface NeoSettings {
   excludePaths: string[];
@@ -14,10 +13,7 @@ export interface NeoSettings {
   lastSyncedAt: number;
   syncAttachments: boolean;
   conflictBackups: boolean;
-  fabEnabled: boolean;
   widgetAnchor: WidgetAnchor;
-  fabPos: { x: number; y: number } | null;
-  fabActions: Record<FabAction, boolean>;
   backupEnabled: boolean;
   backupRetentionDays: number;
   tourDone: boolean;
@@ -57,18 +53,7 @@ export const DEFAULT_SETTINGS: NeoSettings = {
   lastSyncedAt: 0,
   syncAttachments: true,
   conflictBackups: true,
-  fabEnabled: false,
   widgetAnchor: 'top-right',
-  fabPos: null,
-  fabActions: {
-    resync: true,
-    fixErrors: true,
-    reconnect: true,
-    dashboard: true,
-    pushAll: false,
-    pullAll: false,
-    reconcile: false,
-  },
   backupEnabled: true,
   backupRetentionDays: 7,
   tourDone: false,

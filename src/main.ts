@@ -3,7 +3,7 @@ import {
 } from 'obsidian';
 import type { Holder, Peer, YPeer } from '@shared/protocol';
 import type { EditorView } from '@codemirror/view';
-import { NeoSettings, DEFAULT_SETTINGS, PendingOps, Snapshot, WidgetAnchor, FabAction, SyncProgress, Conflict } from './types';
+import { NeoSettings, DEFAULT_SETTINGS, PendingOps, Snapshot, WidgetAnchor, SyncProgress, Conflict } from './types';
 import { cleanSnapshot } from './snapshot';
 import { isExcluded } from './exclude';
 import { RealtimeClient, ConnectionState } from './realtime/client';
@@ -76,16 +76,13 @@ export default class Nimbus extends Plugin {
   private savedTimer?: number;
   private savingTimer?: number;
   private barEl?: HTMLElement;
-  private fabEl?: HTMLElement;
   private snapLayerEl?: HTMLElement;
   private popoverEl?: HTMLElement;
-  private fabOpen = false;
   private lastLockNotice = 0;
   private conflictOpen = false;
   private savingVisible = false;
   private dragging = false;
   private lastBarSig = '';
-  private lastFabSig = '';
   private liveTimers = new Map<string, number>();
   private liveContent = new Map<string, string>();
   private signedOutByDashboard = false;
@@ -94,12 +91,6 @@ export default class Nimbus extends Plugin {
   private vaultId = '';
   private settingsSyncing = false;
   settingsSyncNote = '';
-
-  private static readonly FAB_ACTIONS: { key: FabAction; icon: string; label: string }[] = [
-    { key: 'resync', icon: 'refresh-cw', label: 'Resync now' },
-    { key: 'fixErrors', icon: 'wrench', label: 'Fix sync errors' },
-    { key: 'dashboard', icon: 'layout-dashboard', label: 'Open dashboard' },
-  ];
 
   async onload() {
     await this.loadSettings();
@@ -128,26 +119,27 @@ export default class Nimbus extends Plugin {
     this.registerDomEvent(activeDocument, 'keydown', (e) => {
       if (e.key !== 'Escape') return;
       if (this.popoverEl) this.closePopover();
-      if (this.fabOpen) { this.fabOpen = false; this.renderFab(); }
     });
-    this.registerDomEvent(window, 'resize', () => this.renderFab());
 
-    this.addRibbonIcon('cloud', 'Nimbus: sync now', () => void this.resync());
+    this.addRibbonIcon('cloud', 'Open Nimbus dashboard', () => this.openDashboard());
     this.statusEl = this.addStatusBarItem();
     this.statusEl.addClass('nimbus-status', 'mod-clickable');
     this.statusEl.onClickEvent(() => this.openSettings());
     this.updateStatus();
     this.registerInterval(window.setInterval(() => void this.runSettingsSync(), 10 * 60000));
 
-    this.addCommand({ id: 'sync-now', name: 'Resync now', callback: () => void this.resync() });
-    this.addCommand({ id: 'fix-sync-errors', name: 'Fix sync errors', callback: () => void this.engine.fixSyncErrors() });
-    this.addCommand({ id: 'reconnect', name: 'Reconnect', callback: () => this.startRealtime() });
     this.addCommand({ id: 'open-dashboard', name: 'Open dashboard', callback: () => this.openDashboard() });
-    this.addCommand({ id: 'push-all', name: 'Push all to server', callback: () => void this.engine.pushAll() });
-    this.addCommand({ id: 'pull-all', name: 'Pull all from server', callback: () => void this.engine.pullAll() });
-    this.addCommand({ id: 'resolve-conflicts', name: 'Resolve pending conflicts', callback: () => this.openNextConflict() });
-    this.addCommand({ id: 'settings-tour', name: 'Show settings tour', callback: () => this.openSettings(true) });
-    this.addCommand({ id: 'clean-conflict-files', name: 'Remove old conflict files', callback: () => { void this.engine.cleanupOldConflictFiles().then(n => new Notice(`Nimbus: removed ${n} old conflict file${n === 1 ? '' : 's'}`)); } });
+    this.addCommand({ id: 'ai-activity', name: 'See what your AI changed', callback: () => this.openDashboard('/dashboard/ai') });
+    this.addCommand({ id: 'fix-sync-errors', name: 'Fix sync errors', checkCallback: (checking) => {
+      if (!this.progress.stuck.length) return false;
+      if (!checking) void this.engine.fixSyncErrors();
+      return true;
+    } });
+    this.addCommand({ id: 'resolve-conflicts', name: 'Resolve conflicts', checkCallback: (checking) => {
+      if (!this.progress.conflicts) return false;
+      if (!checking) this.openNextConflict();
+      return true;
+    } });
 
     this.settingsTab = new NeoSettingsTab(this.app, this);
     this.addSettingTab(this.settingsTab);
@@ -459,11 +451,6 @@ export default class Nimbus extends Plugin {
     }
   }
 
-  async resync() {
-    await this.engine.reconcile();
-    await this.engine.syncPending();
-  }
-
   startRealtime() {
     this.ymgr.onDisconnect();
     this.realtime?.stop();
@@ -716,7 +703,6 @@ export default class Nimbus extends Plugin {
   }
 
   private mountBar() {
-    this.mountFab();
     const view = this.app.workspace.getActiveViewOfType(MarkdownView);
     if (!view || !this.settings.realtimeEnabled) {
       this.barEl?.remove(); this.barEl = undefined;
@@ -731,20 +717,6 @@ export default class Nimbus extends Plugin {
     this.barEl.dataset.anchor = this.settings.widgetAnchor;
     if (this.isMobile()) this.barEl.addClass('is-mobile');
     this.renderBar();
-  }
-
-  private mountFab() {
-    if (!this.settings.realtimeEnabled || !this.settings.fabEnabled) {
-      this.fabEl?.remove(); this.fabEl = undefined; this.fabOpen = false;
-      return;
-    }
-    if (!this.fabEl || !this.fabEl.isConnected) {
-      this.fabEl?.remove();
-      this.fabEl = activeDocument.body.createDiv({ cls: 'nimbus-fab-wrap' });
-      this.lastFabSig = '';
-      if (this.isMobile()) this.fabEl.addClass('is-mobile');
-    }
-    this.renderFab();
   }
 
   private makeDraggable(
@@ -847,37 +819,6 @@ export default class Nimbus extends Plugin {
   private hideSnapPoints() {
     this.snapLayerEl?.remove();
     this.snapLayerEl = undefined;
-  }
-
-  private fabRightEdge(): number {
-    return this.isMobile() ? 14 : 18;
-  }
-
-  private fabFraction(containerHeight: number): number | null {
-    const raw = this.settings.fabPos?.y;
-    if (raw == null) return null;
-    const frac = raw > 1 && containerHeight > 0 ? raw / containerHeight : raw;
-    return Math.max(0, Math.min(frac, 1));
-  }
-
-  private fabTop(height: number, th: number): number {
-    const frac = this.fabFraction(height);
-    const min = this.isMobile() ? 52 : 8;
-    const target = frac == null ? height - th - (this.isMobile() ? 76 : 22) : frac * height;
-    return Math.max(min, Math.min(target, height - th - 8));
-  }
-
-  private positionFab(openDown: boolean) {
-    const wrap = this.fabEl;
-    if (!wrap) return;
-    const height = window.innerHeight;
-    const th = this.isMobile() ? 52 : 44;
-    const top = this.fabTop(height, th);
-    wrap.setCssProps({
-      '--nimbus-fab-right': `${this.fabRightEdge()}px`,
-      '--nimbus-fab-top': openDown ? `${top}px` : 'auto',
-      '--nimbus-fab-bottom': openDown ? 'auto' : `${Math.max(0, height - (top + th))}px`,
-    });
   }
 
   private displayName(p: Peer): string {
@@ -1031,126 +972,14 @@ export default class Nimbus extends Plugin {
         row.createSpan({ cls: 'nimbus-pop-name', text: s.path.split('/').pop() ?? s.path });
         row.createSpan({ cls: 'nimbus-pop-meta', text: s.reason });
       }
-      const btn = pop.createEl('button', { cls: 'nimbus-pop-btn', text: this.progress.stuck.length ? 'Fix sync errors' : 'Resync now' });
-      btn.onClickEvent(() => {
-        this.closePopover();
-        void (this.progress.stuck.length ? this.engine.fixSyncErrors() : this.resync());
-      });
-    });
-  }
-
-  private static readonly FAB_PROGRESS: Partial<Record<FabAction, [string, string]>> = {
-    resync: ['Syncing', 'Synced'],
-    fixErrors: ['Fixing', 'Fixed'],
-    dashboard: ['Opening', 'Opened'],
-  };
-
-  private async runFabAction(key: FabAction): Promise<boolean> {
-    switch (key) {
-      case 'resync': await this.resync(); return true;
-      case 'fixErrors': return (await this.engine.fixSyncErrors()).fixed;
-      case 'dashboard': this.openDashboard(); return true;
-      default: return true;
-    }
-  }
-
-  private renderFab(force = false) {
-    const wrap = this.fabEl;
-    if (!wrap) return;
-    if (this.dragging && !force) return;
-    const attention = this.attentionCount();
-    const hasErrors = attention > 0;
-
-    const frac = this.fabFraction(window.innerHeight) ?? 0.85;
-    const openDown = frac < 0.5;
-    this.positionFab(openDown);
-    wrap.toggleClass('is-open', this.fabOpen);
-    wrap.toggleClass('nimbus-open-down', this.fabOpen && openDown);
-
-    const actions = Nimbus.FAB_ACTIONS.filter(a => a.key !== 'fixErrors' || attention > 0);
-    const sig = [this.fabOpen ? 'o' : 'c', attention, hasErrors ? 'e' : '', openDown ? 'd' : '', actions.map(a => a.key).join(',')].join('|');
-    if (!force && sig === this.lastFabSig) return;
-    this.lastFabSig = sig;
-    wrap.empty();
-
-    if (this.fabOpen) {
-      const menu = wrap.createDiv({ cls: 'nimbus-fab-menu' });
-      for (const a of actions) {
-        const it = menu.createDiv({ cls: 'nimbus-fab-item' });
-        const ic = it.createDiv({ cls: 'nimbus-fab-item-ic' });
-        setIcon(ic, a.icon);
-        if (a.key === 'fixErrors' && attention > 0) ic.createSpan({ cls: 'nimbus-fab-count', text: String(attention) });
-        const label = it.createSpan({ cls: 'nimbus-fab-item-label', text: a.label });
-        it.onClickEvent(async () => {
-          if (it.hasClass('is-working')) return;
-          const prog = Nimbus.FAB_PROGRESS[a.key];
-          it.addClass('is-working');
-          ic.empty();
-          setIcon(ic, 'loader-2');
-          ic.addClass('nimbus-spin');
-          if (prog) label.setText(prog[0]);
-          const started = Date.now();
-          let ok = false;
-          try {
-            ok = await this.runFabAction(a.key);
-          } catch (e) {
-            console.error('[Nimbus]', a.key, e);
-          }
-          const elapsed = Date.now() - started;
-          if (elapsed < 650) await new Promise((r) => window.setTimeout(r, 650 - elapsed));
-          if (!it.isConnected) return;
-          ic.removeClass('nimbus-spin');
-          ic.empty();
-          setIcon(ic, ok ? 'check' : 'x');
-          if (prog) label.setText(ok ? prog[1] : 'Still failing');
-          window.setTimeout(() => {
-            if (!it.isConnected) return;
-            it.removeClass('is-working');
-            ic.empty();
-            setIcon(ic, a.icon);
-            label.setText(a.label);
-          }, 1400);
+      if (this.progress.stuck.length) {
+        const btn = pop.createEl('button', { cls: 'nimbus-pop-btn', text: 'Fix sync errors' });
+        btn.onClickEvent(() => {
+          this.closePopover();
+          void this.engine.fixSyncErrors();
         });
       }
-      Array.from(menu.children).forEach((c, i) => (c as HTMLElement).setCssProps({ '--nimbus-i': String(menu.children.length - 1 - i) }));
-    }
-
-    const trigger = wrap.createDiv({ cls: 'nimbus-fab' + (hasErrors ? ' has-errors' : '') });
-    const ic = trigger.createDiv({ cls: 'nimbus-fab-ic' });
-    setIcon(ic, this.fabOpen ? 'x' : (hasErrors ? 'alert-triangle' : 'refresh-cw'));
-    if (hasErrors && !this.fabOpen) trigger.createSpan({ cls: 'nimbus-fab-badge', text: String(attention) });
-    trigger.onClickEvent(() => { this.fabOpen = !this.fabOpen; this.renderFab(true); });
-    this.makeFabDraggable(trigger, wrap);
-  }
-
-  private makeFabDraggable(trigger: HTMLElement, wrap: HTMLElement) {
-    let triggerOff = 0;
-    this.makeDraggable(
-      trigger,
-      () => {
-        this.dragging = true;
-        triggerOff = trigger.getBoundingClientRect().top - wrap.getBoundingClientRect().top;
-        wrap.addClass('is-dragging');
-        wrap.setCssProps({ '--nimbus-fab-bottom': 'auto', '--nimbus-fab-right': `${this.fabRightEdge()}px` });
-      },
-      (_cx, cy, _gx, gy) => {
-        const height = window.innerHeight;
-        const top = cy - gy - triggerOff;
-        wrap.setCssProps({ '--nimbus-fab-top': `${Math.max(0, Math.min(top, height - 44))}px` });
-        const frac = Math.max(0, Math.min((top + triggerOff) / Math.max(height, 1), 1));
-        wrap.toggleClass('nimbus-open-down', this.fabOpen && frac < 0.5);
-      },
-      (moved) => {
-        this.dragging = false;
-        wrap.removeClass('is-dragging');
-        if (!moved) return;
-        const rect = trigger.getBoundingClientRect();
-        const frac = Math.max(0, Math.min(rect.top / Math.max(window.innerHeight, 1), 1));
-        this.settings.fabPos = { x: 0, y: frac };
-        void this.saveSettings();
-        this.renderFab(true);
-      },
-    );
+    });
   }
 
   private conflictModal?: { path: string; modal: MergeConflictModal };
@@ -1195,7 +1024,6 @@ export default class Nimbus extends Plugin {
     window.clearTimeout(this.savedTimer);
     window.clearTimeout(this.savingTimer);
     this.barEl?.remove();
-    this.fabEl?.remove();
     this.hideSnapPoints();
     this.closePopover();
     void this.saveSettings();
@@ -1253,7 +1081,6 @@ export default class Nimbus extends Plugin {
       this.statusEl.dataset.tone = line.label === 'Needs attention' ? 'warn' : line.label === 'Synced' ? 'ok' : 'muted';
     }
     this.renderBar();
-    this.renderFab();
     this.settingsTab?.renderLive();
   }
 
@@ -1264,7 +1091,6 @@ export default class Nimbus extends Plugin {
     for (const [k, v] of Object.entries(saved?.settings ?? {}) as [string, unknown][]) if (k in DEFAULT_SETTINGS) known[k] = v;
     this.settings = { ...DEFAULT_SETTINGS, ...(known as Partial<NeoSettings>) };
     this.settings.realtimeUrl = this.settings.realtimeUrl.replace("//mcp-obsidian.heyswapnil.in/", "//nimbus.heyswapnil.in/");
-    if (saved?.settings?.fabEnabled === undefined) this.settings.fabEnabled = Platform.isMobile;
     if (saved?.settings && saved.settings.onboarded === undefined) this.settings.onboarded = (saved.settings.realtimeSeq ?? 0) > 0;
     const state = {
       pendingOps: saved?.pendingOps ?? {},

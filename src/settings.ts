@@ -63,7 +63,7 @@ export class NeoSettingsTab extends PluginSettingTab {
 
   startTour() {
     if (!this.containerEl.isConnected || this.tour?.active) return;
-    const titles: Record<string, string> = { devices: 'Devices', sync: 'What syncs', backups: 'Backups', appearance: 'Appearance' };
+    const titles: Record<string, string> = { devices: 'Devices', sync: 'What syncs', backups: 'Backups' };
     const byName = (name: string) => Array.from(this.containerEl.querySelectorAll<HTMLElement>('.setting-item')).find((el) => el.querySelector('.setting-item-name')?.textContent === name) ?? null;
     const at = (key: string) => () => this.sections[key]?.isConnected ? this.sections[key] : titles[key] ? byName(titles[key]) : null;
     this.tour = new SpotlightTour([
@@ -71,7 +71,6 @@ export class NeoSettingsTab extends PluginSettingTab {
       { target: at('devices'), title: 'Devices', body: 'Devices online right now. Rename or sign out devices from the dashboard.' },
       { target: at('sync'), title: 'What syncs', body: 'Choose if attachments sync, and untick a folder to keep it on this device only.' },
       { target: at('backups'), title: 'Backups', body: 'Bring back notes from a cloud backup or from a copy saved on this device.' },
-      { target: at('appearance'), title: 'Appearance', body: 'Turn the floating button on or off. Drag it or the status pill to move them.' },
     ], () => {
       this.plugin.settings.tourDone = true;
       void this.plugin.saveSettings();
@@ -219,8 +218,7 @@ export class NeoSettingsTab extends PluginSettingTab {
     if (!s.onboarded) button('Set up sync', null, () => plugin.openOnboarding(), 'mod-cta');
     if (prog.stuck.length) button('Fix sync errors', 'fix', () => void this.act('fix', () => plugin.engine.fixSyncErrors()), 'mod-cta');
     if (prog.conflicts) button(`Resolve ${prog.conflicts} conflict${prog.conflicts === 1 ? '' : 's'}`, null, () => plugin.resolveConflicts(), 'mod-cta');
-    if (conn === 'open') button('Resync now', 'sync', () => void this.act('sync', () => plugin.refreshStatusAsync()));
-    else button('Reconnect', 'sync', () => void this.act('sync', () => plugin.refreshStatusAsync()));
+    if (conn !== 'open') button('Reconnect', 'sync', () => void this.act('sync', () => plugin.refreshStatusAsync()));
     button('Disconnect', null, () => plugin.confirmDisconnect());
   }
 
@@ -370,22 +368,6 @@ export class NeoSettingsTab extends PluginSettingTab {
     if (plugin.settingsSyncNote) body.createDiv({ cls: 'nimbus-section-reason', text: plugin.settingsSyncNote });
   };
 
-  private buildAppearance: Build = (body) => {
-    const plugin = this.plugin;
-    const s = plugin.settings;
-    new Setting(body)
-      .setName('Floating button')
-      .setDesc('A button in your notes with Resync now and Open dashboard. Drag it or the status pill to move them.')
-      .addToggle(t => t
-        .setValue(s.fabEnabled)
-        .onChange(async v => {
-          s.fabEnabled = v;
-          await plugin.saveSettings();
-          plugin.refreshWidgets();
-          this.update();
-        }));
-  };
-
   private summaries() {
     const s = this.plugin.settings;
     const peers = this.plugin.connectionState() === 'open' ? this.plugin.onlinePeers().length : 0;
@@ -395,7 +377,6 @@ export class NeoSettingsTab extends PluginSettingTab {
       sync: [s.syncAttachments ? 'Attachments on' : 'Attachments off', off ? `${off} folder${off === 1 ? '' : 's'} off` : ''].filter(Boolean).join(', '),
       backups: s.account?.backupDays ? `Daily, ${s.account.backupDays} days` : 'Daily',
       settingsSync: s.account?.settingsSync === false ? 'Plus and Pro' : s.settingsSync ? 'On' : 'Off',
-      appearance: s.fabEnabled ? 'Floating button on' : 'Floating button off',
     };
   }
 
@@ -430,7 +411,6 @@ export class NeoSettingsTab extends PluginSettingTab {
       page('What syncs', 'Attachments and which folders sync.', () => sum().sync, this.buildSync),
       page('Backups', 'Bring back notes from the cloud or this device.', () => sum().backups, this.buildBackups),
       page('Settings sync', 'Keep theme, hotkeys and plugins the same on every device.', () => sum().settingsSync, this.buildSettingsSync),
-      page('Appearance', 'The floating button and status pill.', () => sum().appearance, this.buildAppearance),
       { name: "What's new", desc: `Changes in version ${this.plugin.manifest.version}.`, render: (setting) => {
         setting.addButton(b => b.setButtonText('Show').onClick(() => new WhatsNewModal(this.app, this.plugin.manifest.version, '').open()));
       } },
