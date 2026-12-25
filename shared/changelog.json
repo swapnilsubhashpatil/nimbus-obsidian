@@ -1,0 +1,25 @@
+[
+  {
+    "version": "3.0.1",
+    "date": "2026-12-25",
+    "title": "Clearer settings",
+    "notes": [
+      "The account card shows your name, email and plan in one place.",
+      "Device name has its own row.",
+      "Start the settings tour again any time from settings.",
+      "The plugin source is public, and every release is built and verified by GitHub."
+    ]
+  },
+  {
+    "version": "3.0.0",
+    "date": "2026-12-24",
+    "title": "Nimbus is public",
+    "notes": [
+      "Sync one vault across Windows, Mac, iPad and Android through your own Google Drive.",
+      "Use your notes in ChatGPT, Claude, Gemini and Cursor.",
+      "Settings open in pages, with fewer things to change.",
+      "Restore notes from a daily cloud backup in settings.",
+      "A short note like this one after each update."
+    ]
+  }
+]

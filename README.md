@@ -31,7 +31,20 @@ Privacy policy: [nimbus.heyswapnil.in/privacy](https://nimbus.heyswapnil.in/priv
 
 ## Source
 
-This repository holds the plugin manifest. Each release has the built plugin files attached.
+The full plugin source is in this repository. Each release is built from its tagged commit by GitHub Actions, which attaches `main.js`, `manifest.json` and `styles.css` with build provenance attestations.
+
+To build it yourself:
+
+```
+npm ci
+npm run build
+```
+
+Check a downloaded file against its release:
+
+```
+gh attestation verify main.js --repo swapnilsubhashpatil/nimbus-obsidian
+```
 
 ## License
 
