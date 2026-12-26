@@ -1,9 +1,9 @@
 import {
-  Plugin, Notice, MarkdownView, MarkdownFileInfo, Editor, Platform, Modal, App, setIcon, sanitizeHTMLToDom,
+  Plugin, Notice, MarkdownView, MarkdownFileInfo, Editor, Platform, Modal, App, setIcon,
 } from 'obsidian';
 import type { Holder, Peer, YPeer } from '@shared/protocol';
 import type { EditorView } from '@codemirror/view';
-import { NeoSettings, DEFAULT_SETTINGS, PendingOps, Snapshot, WidgetAnchor, SyncProgress, Conflict } from './types';
+import { NeoSettings, DEFAULT_SETTINGS, PendingOps, Snapshot, SyncProgress, Conflict } from './types';
 import { cleanSnapshot } from './snapshot';
 import { isExcluded } from './exclude';
 import { RealtimeClient, ConnectionState } from './realtime/client';
@@ -17,7 +17,9 @@ import { SyncApi } from './sync/api';
 import { describe } from './sync/errors';
 import { BaseStore } from './sync/base';
 import { Backups } from './backup';
-import { hostOf } from './format';
+import { ManualBackups, hostOf, plural } from './format';
+import { registerIcons } from './icons';
+import { FloatingButton, NoteBar, Status } from './widgets';
 import { NeoSettingsTab } from './settings';
 import { DEFAULT_BASE, HelloInfo, openExternal, otherSyncTools, platformId, readVaultId, writeVaultId } from './device';
 import { syncSettings } from './settingsSync';
@@ -33,7 +35,7 @@ class ConfirmModal extends Modal {
     const foot = this.contentEl.createDiv({ cls: 'nimbus-ob-foot' });
     let chose = false;
     foot.createEl('button', { text: this.no }).onclick = () => this.close();
-    foot.createEl('button', { cls: 'mod-warning', text: this.yes }).onclick = () => { chose = true; this.close(); this.onYes(); };
+    foot.createEl('button', { cls: 'mod-cta', text: this.yes }).onclick = () => { chose = true; this.close(); this.onYes(); };
     const close = this.onClose.bind(this);
     this.onClose = () => { close(); if (!chose) this.onNo(); };
   }
@@ -75,14 +77,11 @@ export default class Nimbus extends Plugin {
   private idleTimer?: number;
   private savedTimer?: number;
   private savingTimer?: number;
-  private barEl?: HTMLElement;
-  private snapLayerEl?: HTMLElement;
-  private popoverEl?: HTMLElement;
+  private bar = new NoteBar(this);
+  private fab = new FloatingButton(this);
   private lastLockNotice = 0;
   private conflictOpen = false;
   private savingVisible = false;
-  private dragging = false;
-  private lastBarSig = '';
   private liveTimers = new Map<string, number>();
   private liveContent = new Map<string, string>();
   private signedOutByDashboard = false;
@@ -93,6 +92,7 @@ export default class Nimbus extends Plugin {
   settingsSyncNote = '';
 
   async onload() {
+    registerIcons();
     await this.loadSettings();
     this.registerEditorExtension(yEditorExtension((view, path) => this.ymgr.viewChanged(view, path), (view) => this.ymgr.viewGone(view)));
     this.app.workspace.onLayoutReady(() => {
@@ -105,23 +105,21 @@ export default class Nimbus extends Plugin {
       this.registerEvent(this.app.workspace.on('active-leaf-change', () => this.onActiveChange()));
       this.registerEvent(this.app.workspace.on('file-open', () => this.onActiveChange()));
       this.registerEvent(this.app.workspace.on('layout-change', () => this.mountBar()));
+      this.registerEvent(this.app.workspace.on('resize', () => this.mountBar()));
       this.registerEvent(this.app.workspace.on('editor-change', (editor: Editor, info: MarkdownView | MarkdownFileInfo) => {
         const file = info.file;
         if (file && !this.ymgr.isBound(file.path)) this.scheduleLivePush(file.path, editor.getValue());
       }));
+      const docs = new Set<Document>([this.app.workspace.containerEl.ownerDocument]);
+      this.app.workspace.iterateAllLeaves((leaf) => { docs.add(leaf.getContainer().doc); });
+      docs.forEach((doc) => this.guardDocument(doc));
+      this.registerEvent(this.app.workspace.on('window-open', (win) => this.guardDocument(win.doc)));
       this.onActiveChange();
       this.showWhatsNew();
       window.setTimeout(() => void this.runBackup(), 60000);
     });
     this.registerInterval(window.setInterval(() => void this.runBackup(), 60 * 60000));
-    this.registerDomEvent(activeDocument, 'beforeinput', (e) => this.guardInput(e), true);
-    this.registerDomEvent(activeDocument, 'paste', (e) => this.guardInput(e), true);
-    this.registerDomEvent(activeDocument, 'keydown', (e) => {
-      if (e.key !== 'Escape') return;
-      if (this.popoverEl) this.closePopover();
-    });
-
-    this.addRibbonIcon('cloud', 'Open Nimbus dashboard', () => this.openDashboard());
+    this.addRibbonIcon('nimbus-cloud', 'Open Nimbus dashboard', () => this.openDashboard());
     this.statusEl = this.addStatusBarItem();
     this.statusEl.addClass('nimbus-status', 'mod-clickable');
     this.statusEl.onClickEvent(() => this.openSettings());
@@ -129,6 +127,7 @@ export default class Nimbus extends Plugin {
     this.registerInterval(window.setInterval(() => void this.runSettingsSync(), 10 * 60000));
 
     this.addCommand({ id: 'open-dashboard', name: 'Open dashboard', callback: () => this.openDashboard() });
+    this.addCommand({ id: 'back-up-now', name: 'Back up now', callback: () => void this.backUpAndTell() });
     this.addCommand({ id: 'ai-activity', name: 'See what your AI changed', callback: () => this.openDashboard('/dashboard/ai') });
     this.addCommand({ id: 'fix-sync-errors', name: 'Fix sync errors', checkCallback: (checking) => {
       if (!this.progress.stuck.length) return false;
@@ -166,6 +165,11 @@ export default class Nimbus extends Plugin {
     });
   }
 
+  private guardDocument(doc: Document) {
+    this.registerDomEvent(doc, 'beforeinput', (e) => this.guardInput(e), true);
+    this.registerDomEvent(doc, 'paste', (e) => this.guardInput(e), true);
+  }
+
   private helloSeq = 0;
   private onboardProgress?: (p: SyncProgress) => void;
   private onboardingOpen = false;
@@ -193,6 +197,7 @@ export default class Nimbus extends Plugin {
       save: () => this.saveSettings(),
       preflight: () => this.engine.preflight(),
       run: async (strategy, onProgress) => {
+        if (strategy === 'server') await this.backups.saveBefore();
         this.settings.onboarded = true;
         this.settings.realtimeSeq = 0;
         await this.saveSettings();
@@ -238,19 +243,27 @@ export default class Nimbus extends Plugin {
     return 'Desktop';
   }
 
-  async runBackup(force = false): Promise<void> {
-    if (!force && !this.settings.backupEnabled) return;
+  async runBackup(): Promise<void> {
+    if (!this.settings.backupEnabled) return;
     try {
-      if (force) {
-        await this.backups.create();
-        await this.backups.prune(this.settings.backupRetentionDays);
-      } else {
-        await this.backups.runDaily(this.settings.backupRetentionDays);
-      }
+      await this.backups.runDaily(this.settings.backupRetentionDays);
     } catch (e) {
       console.error('[Nimbus] backup failed', e);
-      if (force) new Notice(`Nimbus: backup failed. ${describe(e)}`);
     }
+  }
+
+  async backUpNow(): Promise<{ ok: boolean; message: string; manual?: ManualBackups }> {
+    if (!this.settings.realtimeToken || !this.settings.onboarded) return { ok: false, message: 'Connect this device first.' };
+    if (this.connection === 'open') await this.engine.syncPending();
+    const res = await this.engine.api.backupNow();
+    if ('error' in res) return { ok: false, message: res.error, manual: res.manual };
+    return { ok: true, message: res.created ? 'Your notes are backed up.' : 'Nothing changed since your last backup.', manual: res.manual };
+  }
+
+  async backUpAndTell(): Promise<boolean> {
+    const res = await this.backUpNow().catch((e) => ({ ok: false, message: describe(e) }));
+    new Notice(`Nimbus: ${res.message.charAt(0).toLowerCase()}${res.message.slice(1)}`);
+    return res.ok;
   }
 
   connectionState(): ConnectionState {
@@ -259,10 +272,6 @@ export default class Nimbus extends Plugin {
 
   syncProgress(): SyncProgress {
     return this.progress;
-  }
-
-  peerCount(): number {
-    return this.peers.length;
   }
 
   reconnect() {
@@ -319,7 +328,7 @@ export default class Nimbus extends Plugin {
   }
 
   confirmDisconnect() {
-    new ConfirmModal(this.app, 'Disconnect this device?', 'This device stops syncing. Your notes stay in this vault and on your other devices.', 'Disconnect', 'Cancel', () => void this.disconnect()).open();
+    new ConfirmModal(this.app, 'Disconnect this device?', 'Syncing stops on this device. No notes are deleted here or anywhere else, and you can connect again any time.', 'Disconnect', 'Cancel', () => void this.disconnect()).open();
   }
 
   async disconnect() {
@@ -400,9 +409,9 @@ export default class Nimbus extends Plugin {
     this.updateStatus();
     new ConfirmModal(
       this.app,
-      'This account is linked to a different vault',
-      'Replace it with this vault, or cancel. If you replace it, you choose how to combine the notes next.',
-      'Replace with this vault',
+      'Your account already has another vault',
+      'Nimbus keeps one vault for each account. You can use this vault instead. In the next step you choose how to combine the notes, and nothing changes until then.',
+      'Use this vault',
       'Cancel',
       () => void this.replaceVault(),
       () => void this.disconnect(),
@@ -501,13 +510,13 @@ export default class Nimbus extends Plugin {
       onPresence: (self, peers) => {
         this.selfId = self;
         this.peers = peers;
-        this.renderBar();
+        this.renderWidgets();
         this.settingsTab?.renderLive();
       },
       onLock: (path, holder, ttl) => {
         if (holder) this.lockHolders.set(path, { holder, until: Date.now() + (ttl ?? this.lockTtlMs) });
         else this.lockHolders.delete(path);
-        if (path === this.activePath) this.renderBar();
+        if (path === this.activePath) this.renderWidgets();
       },
       onState: (state) => {
         const was = this.connection;
@@ -536,7 +545,7 @@ export default class Nimbus extends Plugin {
       for (const [path, lock] of this.lockHolders) {
         if (lock.until < now) { this.lockHolders.delete(path); changed = changed || path === this.activePath; }
       }
-      if (changed) this.renderBar();
+      if (changed) this.renderWidgets();
     }, 3000);
     this.mountBar();
   }
@@ -626,360 +635,60 @@ export default class Nimbus extends Plugin {
     }, 12000);
   }
 
-  private static readonly AVATAR_VARS = [
-    '--color-red', '--color-orange', '--color-yellow', '--color-green',
-    '--color-cyan', '--color-blue', '--color-purple', '--color-pink',
-  ];
-
-  private avatarColor(id: string): string {
-    let h = 0;
-    for (const ch of id) h = (h * 31 + ch.charCodeAt(0)) >>> 0;
-    return `var(${Nimbus.AVATAR_VARS[h % Nimbus.AVATAR_VARS.length]})`;
-  }
-
-  private deviceSvg(name: string): string | null {
-    const n = (name || '').toLowerCase();
-    if (/iphone|ipad|ios|mac|apple/.test(n)) {
-      return '<svg viewBox="0 0 24 24"><path fill="currentColor" d="M16.365 1.43c0 1.14-.42 2.2-1.12 2.98-.85.94-2.22 1.66-3.35 1.57-.14-1.12.42-2.28 1.09-3 .76-.82 2.09-1.44 3.24-1.55.03.33.14.66.14 0zM20.9 17.03c-.55 1.26-.82 1.82-1.53 2.94-.99 1.56-2.39 3.5-4.12 3.51-1.54.02-1.93-1-4.02-.99-2.09.01-2.52 1.01-4.06.99-1.73-.01-3.06-1.76-4.05-3.32-2.77-4.37-3.06-9.5-1.35-12.22 1.21-1.94 3.13-3.08 4.93-3.08 1.84 0 3 1.01 4.52 1.01 1.48 0 2.38-1.01 4.51-1.01 1.6 0 3.3.87 4.51 2.38-3.96 2.17-3.32 7.84.23 9.31z"/></svg>';
-    }
-    if (/windows|win/.test(n)) {
-      return '<svg viewBox="0 0 24 24"><path fill="currentColor" d="M0 3.45 9.6 2.1v9.4H0V3.45zM10.75 1.93 24 0v11.4H10.75V1.93zM0 12.6h9.6v9.4L0 20.7V12.6zM10.75 12.6H24V24l-13.25-1.85V12.6z"/></svg>';
-    }
-    if (/android|pixel|galaxy/.test(n)) {
-      return '<svg viewBox="0 0 24 24"><path fill="currentColor" d="M17.6 9.48l1.84-3.18a.38.38 0 0 0-.66-.38l-1.87 3.23a11.3 11.3 0 0 0-8.94 0L6.1 5.92a.38.38 0 1 0-.66.38L7.28 9.48A10.2 10.2 0 0 0 2 18h20a10.2 10.2 0 0 0-4.4-8.52zM7 15.2a1.15 1.15 0 1 1 0-2.3 1.15 1.15 0 0 1 0 2.3zm10 0a1.15 1.15 0 1 1 0-2.3 1.15 1.15 0 0 1 0 2.3z"/></svg>';
-    }
-    return null;
-  }
-
-  private buildAvatar(parent: HTMLElement, p: Peer, editing: boolean) {
-    const av = parent.createDiv({ cls: 'nimbus-av' + (editing ? ' editing' : '') });
-    av.setCssProps({ '--nimbus-av-color': this.avatarColor(p.deviceId) });
-    const glyph = av.createSpan({ cls: 'nimbus-av-glyph' });
-    const svg = this.deviceSvg(p.device || '');
-    if (svg) glyph.appendChild(sanitizeHTMLToDom(svg));
-    else setIcon(glyph, 'monitor');
-    av.setAttr('aria-label', this.displayName(p));
-    return av;
-  }
-
   setSaveState(state: 'idle' | 'saving' | 'saved') {
     this.saveState = state;
     window.clearTimeout(this.savedTimer);
     window.clearTimeout(this.savingTimer);
     if (state === 'saving') {
       this.savingVisible = false;
-      this.renderBar();
-      this.savingTimer = window.setTimeout(() => { this.savingVisible = true; this.renderBar(); }, 400);
+      this.renderWidgets();
+      this.savingTimer = window.setTimeout(() => { this.savingVisible = true; this.renderWidgets(); }, 400);
       return;
     }
     this.savingVisible = false;
-    this.renderBar();
+    this.renderWidgets();
     if (state === 'saved') {
       this.savedTimer = window.setTimeout(() => {
         this.saveState = 'idle';
-        this.renderBar();
+        this.renderWidgets();
       }, 2500);
     }
   }
 
-  private isMobile(): boolean {
-    return Platform.isMobile;
-  }
-
-  refreshWidgets() {
-    this.mountBar();
-  }
-
-  refreshStatus() {
-    this.startRealtime();
-    this.updateStatus();
-  }
-
-  async refreshStatusAsync() {
-    this.reconnect();
+  async syncNow(): Promise<boolean> {
+    if (this.connection !== 'open') this.reconnect();
     await this.engine.reconcile();
     await this.engine.syncPending();
     this.updateStatus();
+    return this.progress.phase !== 'offline' && !this.progress.stuck.length;
   }
 
-  private mountBar() {
-    const view = this.app.workspace.getActiveViewOfType(MarkdownView);
-    if (!view || !this.settings.realtimeEnabled) {
-      this.barEl?.remove(); this.barEl = undefined;
-      this.closePopover();
-      return;
-    }
-    if (!this.barEl || !view.contentEl.contains(this.barEl)) {
-      this.barEl?.remove();
-      this.barEl = view.contentEl.createDiv({ cls: 'nimbus-widget nimbus-anchored' });
-      this.makeWidgetDraggable(this.barEl);
-    }
-    this.barEl.dataset.anchor = this.settings.widgetAnchor;
-    if (this.isMobile()) this.barEl.addClass('is-mobile');
-    this.renderBar();
+  mountBar() {
+    this.bar.mount(this.app.workspace.getActiveViewOfType(MarkdownView));
+    this.fab.mount();
+    this.renderReadonly();
   }
 
-  private makeDraggable(
-    handle: HTMLElement,
-    onStart: () => void,
-    onMove: (clientX: number, clientY: number, grabDX: number, grabDY: number) => void,
-    onEnd: (moved: boolean) => void,
-  ) {
-    handle.addEventListener('pointerdown', (e: PointerEvent) => {
-      if (e.pointerType === 'mouse' && e.button !== 0) return;
-      try { handle.setPointerCapture(e.pointerId); } catch { void 0; }
-      const rect = handle.getBoundingClientRect();
-      const grabDX = e.clientX - rect.left;
-      const grabDY = e.clientY - rect.top;
-      let moved = false;
-      const move = (ev: PointerEvent) => {
-        if (!moved && Math.hypot(ev.clientX - e.clientX, ev.clientY - e.clientY) < 6) return;
-        if (!moved) { moved = true; onStart(); }
-        ev.preventDefault();
-        onMove(ev.clientX, ev.clientY, grabDX, grabDY);
-      };
-      const up = () => {
-        activeDocument.removeEventListener('pointermove', move, true);
-        activeDocument.removeEventListener('pointerup', up, true);
-        activeDocument.removeEventListener('pointercancel', up, true);
-        onEnd(moved);
-        if (moved) {
-          const swallow = (ce: MouseEvent) => { ce.stopPropagation(); ce.preventDefault(); handle.removeEventListener('click', swallow, true); };
-          handle.addEventListener('click', swallow, true);
-          window.setTimeout(() => handle.removeEventListener('click', swallow, true), 60);
-        }
-      };
-      activeDocument.addEventListener('pointermove', move, true);
-      activeDocument.addEventListener('pointerup', up, true);
-      activeDocument.addEventListener('pointercancel', up, true);
-    });
+  openPath(): string | null {
+    return this.activePath;
   }
 
-  private anchorPoints(container: HTMLElement): Record<WidgetAnchor, { x: number; y: number }> {
-    const r = container.getBoundingClientRect();
-    const top = this.isMobile() ? 52 : 10;
-    return {
-      'top-right': { x: r.width - 14, y: top },
-      'top-left': { x: 14, y: top },
-      'top-center': { x: r.width / 2, y: top },
-      'bottom-right': { x: r.width - 14, y: r.height - 22 },
-      'bottom-left': { x: 14, y: r.height - 22 },
-    };
+  lockInfo(): { holder: Holder | null; blocked: boolean } {
+    return { holder: this.holderOf(this.activePath), blocked: !!this.blockingHolder(this.activePath) };
   }
 
-  private makeWidgetDraggable(el: HTMLElement) {
-    const container = () => this.app.workspace.getActiveViewOfType(MarkdownView)?.contentEl;
-    this.makeDraggable(
-      el,
-      () => { this.dragging = true; el.addClass('is-dragging'); this.showSnapPoints(); },
-      (cx, cy, gx, gy) => {
-        const c = container(); if (!c) return;
-        const cr = c.getBoundingClientRect();
-        el.setCssStyles({ left: `${cx - gx - cr.left}px` });
-        el.setCssStyles({ top: `${cy - gy - cr.top}px` });
-      },
-      (moved) => {
-        this.dragging = false;
-        el.removeClass('is-dragging');
-        this.hideSnapPoints();
-        if (!moved) return;
-        const c = container(); if (!c) { el.removeAttribute('style'); return; }
-        const cr = c.getBoundingClientRect();
-        const rect = el.getBoundingClientRect();
-        const cx = rect.left - cr.left + rect.width / 2;
-        const cy = rect.top - cr.top + rect.height / 2;
-        const pts = this.anchorPoints(c);
-        let best: WidgetAnchor = 'top-right';
-        let bestD = Infinity;
-        for (const [name, p] of Object.entries(pts) as [WidgetAnchor, { x: number; y: number }][]) {
-          const d = Math.hypot(p.x - cx, p.y - cy);
-          if (d < bestD) { bestD = d; best = name; }
-        }
-        el.removeAttribute('style');
-        this.settings.widgetAnchor = best;
-        el.dataset.anchor = best;
-        void this.saveSettings();
-      },
-    );
-  }
-
-  private showSnapPoints() {
-    const view = this.app.workspace.getActiveViewOfType(MarkdownView);
-    if (!view) return;
-    this.hideSnapPoints();
-    const layer = view.contentEl.createDiv({ cls: 'nimbus-snap-layer' });
-    for (const a of ['top-right', 'top-left', 'top-center', 'bottom-right', 'bottom-left'] as WidgetAnchor[]) {
-      const dot = layer.createDiv({ cls: 'nimbus-snap nimbus-anchored' });
-      dot.dataset.anchor = a;
-      if (this.isMobile()) dot.addClass('is-mobile');
-    }
-    this.snapLayerEl = layer;
-  }
-
-  private hideSnapPoints() {
-    this.snapLayerEl?.remove();
-    this.snapLayerEl = undefined;
-  }
-
-  private displayName(p: Peer): string {
-    return p.deviceId === this.selfId ? 'You' : (p.device || 'Device');
-  }
-
-  private attentionCount(): number {
+  attentionCount(): number {
     return this.progress.stuck.length + this.progress.conflicts;
   }
 
-  private renderBar(force = false) {
-    const bar = this.barEl;
-    if (!bar) return;
-    if (this.dragging && !force) return;
-    const path = this.activePath;
-    const holder = this.holderOf(path);
-    const lockedByOther = !!this.blockingHolder(path);
-    const busy = this.progress.phase === 'pulling' || this.progress.phase === 'reconciling';
-    const sig = [
-      this.peers.map((p) => p.deviceId + (p.editing === path ? '*' : '')).join(','),
-      holder ? holder.deviceId : '',
-      lockedByOther ? 'L' : '',
-      this.saveState,
-      this.savingVisible ? 'v' : '',
-      busy ? this.progress.done + '/' + this.progress.total : '',
-      this.progress.pending,
-      this.attentionCount(),
-      this.connection,
-    ].join('|');
-    if (!force && sig === this.lastBarSig) {
-      bar.toggleClass('nimbus-locked-view', lockedByOther);
-      return;
-    }
-    this.lastBarSig = sig;
-    bar.empty();
-    const view = this.app.workspace.getActiveViewOfType(MarkdownView);
-    view?.contentEl.toggleClass('nimbus-readonly', lockedByOther);
-
-    const shown = this.peers.slice(0, 3);
-    const extra = this.peers.length - shown.length;
-    if (this.peers.length) {
-      const stack = bar.createDiv({ cls: 'nimbus-seg nimbus-avatars' });
-      stack.setAttr('aria-label', 'People on this vault');
-      for (const p of shown) this.buildAvatar(stack, p, !!(p.editing && p.editing === path));
-      if (extra > 0) stack.createDiv({ cls: 'nimbus-av nimbus-av-more', text: `+${extra}` });
-      stack.onClickEvent(() => this.togglePresencePopover(stack));
-    }
-
-    if (holder) {
-      const chip = bar.createDiv({ cls: 'nimbus-seg nimbus-lock' });
-      if (lockedByOther) {
-        setIcon(chip.createSpan({ cls: 'nimbus-ic' }), 'lock');
-        chip.createSpan({ text: holder.device.split(/\s+/)[0] || holder.device });
-      } else {
-        setIcon(chip.createSpan({ cls: 'nimbus-ic' }), 'lock-open');
-        chip.createSpan({ text: 'You' });
-      }
-    }
-
-    const attention = this.attentionCount();
-    const retry = !busy && this.saveState === 'idle' && (this.progress.pending > 0 || attention > 0 || this.connection !== 'open');
-    const seg = bar.createDiv({ cls: 'nimbus-seg nimbus-save' });
-    if (busy) {
-      seg.addClass('is-saving');
-      setIcon(seg.createSpan({ cls: 'nimbus-ic nimbus-spin' }), 'loader-2');
-      seg.createSpan({ text: this.progress.total ? `Syncing ${this.progress.done}/${this.progress.total}` : 'Syncing' });
-    } else if (this.saveState === 'saving' && this.savingVisible) {
-      seg.addClass('is-saving');
-      setIcon(seg.createSpan({ cls: 'nimbus-ic nimbus-spin' }), 'loader-2');
-      seg.createSpan({ text: 'Saving' });
-    } else if (this.saveState === 'saved') {
-      seg.addClass('is-saved');
-      setIcon(seg.createSpan({ cls: 'nimbus-ic' }), 'check');
-      seg.createSpan({ text: 'Saved' });
-    } else if (retry) {
-      seg.addClass('is-retry');
-      setIcon(seg.createSpan({ cls: 'nimbus-ic' }), attention > 0 ? 'alert-triangle' : 'cloud-off');
-      seg.createSpan({ text: attention > 0 ? 'Needs attention' : this.connectionLabel() ?? 'Syncing' });
-    } else {
-      seg.addClass('is-synced');
-      setIcon(seg.createSpan({ cls: 'nimbus-ic' }), 'cloud-check');
-      seg.createSpan({ text: 'Synced' });
-    }
-    if (retry) seg.onClickEvent(() => this.toggleSavePopover(seg));
+  private renderReadonly() {
+    this.app.workspace.getActiveViewOfType(MarkdownView)?.contentEl.toggleClass('nimbus-readonly', this.lockInfo().blocked);
   }
 
-  private closePopover() {
-    this.popoverEl?.remove();
-    this.popoverEl = undefined;
-  }
-
-  private openPopover(anchor: HTMLElement, build: (el: HTMLElement) => void) {
-    if (this.popoverEl?.dataset.anchor === anchor.className) { this.closePopover(); return; }
-    this.closePopover();
-    const view = this.app.workspace.getActiveViewOfType(MarkdownView);
-    if (!view) return;
-    const pop = view.contentEl.createDiv({ cls: 'nimbus-popover' });
-    pop.dataset.anchor = anchor.className;
-    pop.dataset.pos = this.settings.widgetAnchor;
-    build(pop);
-    this.popoverEl = pop;
-    const off = (e: MouseEvent) => {
-      if (this.popoverEl && !this.popoverEl.contains(e.target as Node) && !anchor.contains(e.target as Node)) {
-        this.closePopover();
-        activeDocument.removeEventListener('mousedown', off, true);
-      }
-    };
-    window.setTimeout(() => activeDocument.addEventListener('mousedown', off, true), 0);
-  }
-
-  private togglePresencePopover(anchor: HTMLElement) {
-    this.openPopover(anchor, (pop) => {
-      pop.addClass('nimbus-pop-presence');
-      pop.createDiv({ cls: 'nimbus-pop-title', text: 'On this vault' });
-      const path = this.activePath;
-      for (const p of this.peers) {
-        const row = pop.createDiv({ cls: 'nimbus-pop-row' });
-        this.buildAvatar(row, p, !!(p.editing && p.editing === path));
-        row.createSpan({ cls: 'nimbus-pop-name', text: this.displayName(p) });
-        row.createSpan({ cls: 'nimbus-pop-meta', text: p.editing && p.editing === path ? 'editing' : 'viewing' });
-      }
-    });
-  }
-
-  private toggleSavePopover(anchor: HTMLElement) {
-    this.openPopover(anchor, (pop) => {
-      pop.addClass('nimbus-pop-save');
-      const when = this.settings.lastSyncedAt
-        ? new Date(this.settings.lastSyncedAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
-        : 'not yet';
-      const title = this.connection === 'unauthorized'
-        ? 'Signed out. Connect this device again to keep syncing.'
-        : this.connection === 'connecting' ? 'Syncing. Your changes are saved on this device.'
-        : this.connection !== 'open' ? 'Offline. Your changes upload when you are back online.'
-        : `Last synced ${when}`;
-      pop.createDiv({ cls: 'nimbus-pop-title', text: title });
-      if (this.connection === 'unauthorized') {
-        const open = pop.createEl('button', { cls: 'nimbus-pop-btn', text: 'Connect' });
-        open.onClickEvent(() => { this.closePopover(); this.connect(); });
-      } else if (this.connection !== 'open') {
-        const again = pop.createEl('button', { cls: 'nimbus-pop-btn', text: 'Reconnect now' });
-        again.onClickEvent(() => { this.closePopover(); this.realtime?.reconnectNow(); });
-      }
-      if (this.progress.pending) pop.createDiv({ cls: 'nimbus-pop-meta', text: `${this.progress.pending} change${this.progress.pending === 1 ? '' : 's'} waiting` });
-      if (this.progress.conflicts) {
-        const btn = pop.createEl('button', { cls: 'nimbus-pop-btn', text: `Resolve ${this.progress.conflicts} conflict${this.progress.conflicts === 1 ? '' : 's'}` });
-        btn.onClickEvent(() => { this.closePopover(); this.openNextConflict(); });
-      }
-      for (const s of this.progress.stuck.slice(0, 5)) {
-        const row = pop.createDiv({ cls: 'nimbus-pop-row' });
-        row.createSpan({ cls: 'nimbus-pop-name', text: s.path.split('/').pop() ?? s.path });
-        row.createSpan({ cls: 'nimbus-pop-meta', text: s.reason });
-      }
-      if (this.progress.stuck.length) {
-        const btn = pop.createEl('button', { cls: 'nimbus-pop-btn', text: 'Fix sync errors' });
-        btn.onClickEvent(() => {
-          this.closePopover();
-          void this.engine.fixSyncErrors();
-        });
-      }
-    });
+  private renderWidgets() {
+    this.renderReadonly();
+    this.bar.render();
+    this.fab.render();
   }
 
   private conflictModal?: { path: string; modal: MergeConflictModal };
@@ -1014,6 +723,8 @@ export default class Nimbus extends Plugin {
   }
 
   onunload() {
+    this.conflictModal?.modal.close();
+    this.conflictOpen = true;
     if (this.activePath) this.realtime?.send({ type: 'unlock', path: this.activePath });
     this.realtime?.stop();
     this.engine.stop();
@@ -1023,9 +734,8 @@ export default class Nimbus extends Plugin {
     window.clearTimeout(this.idleTimer);
     window.clearTimeout(this.savedTimer);
     window.clearTimeout(this.savingTimer);
-    this.barEl?.remove();
-    this.hideSnapPoints();
-    this.closePopover();
+    this.bar.destroy();
+    this.fab.destroy();
     void this.saveSettings();
   }
 
@@ -1043,44 +753,50 @@ export default class Nimbus extends Plugin {
     return isExcluded(path, this.app.vault.configDir, this.settings.excludePaths, this.settings.excludeFolders);
   }
 
-  private connectionLabel(): string | null {
-    if (this.connection === 'open') return null;
-    if (this.connection === 'unauthorized') return 'Signed out';
-    if (this.connection === 'connecting') return 'Syncing';
-    return 'Offline';
-  }
-
-  private statusLine(): { icon: string; label: string; detail: string; spin?: boolean } {
+  status(): Status {
     const p = this.progress;
     const s = this.settings;
-    if (!s.realtimeEnabled || !s.realtimeToken) return { icon: 'cloud-off', label: 'Signed out', detail: 'Nimbus: open settings to connect this device' };
-    if (this.connection === 'unauthorized') return { icon: 'log-out', label: 'Signed out', detail: 'Nimbus: open settings to connect this device again' };
-    if (this.vaultMismatch) return { icon: 'alert-triangle', label: 'Needs attention', detail: 'Nimbus: this account is linked to a different vault' };
-    if (this.rejectedReason()) return { icon: 'alert-triangle', label: 'Needs attention', detail: `Nimbus: ${this.rejectedReason()}` };
-    if (this.connection === 'closed') return { icon: 'cloud-off', label: 'Offline', detail: 'Nimbus: changes upload when you are back online' };
-    if (this.connection === 'connecting') return { icon: 'refresh-cw', label: 'Syncing', detail: 'Nimbus: connecting', spin: true };
-    const attention = this.attentionCount();
-    if (attention) return { icon: 'alert-triangle', label: 'Needs attention', detail: `Nimbus: ${attention} item${attention === 1 ? '' : 's'} need${attention === 1 ? 's' : ''} you` };
-    if (!s.onboarded) return { icon: 'alert-triangle', label: 'Needs attention', detail: 'Nimbus: finish setup to start syncing' };
-    if (p.phase === 'pulling' || p.phase === 'reconciling') return { icon: 'refresh-cw', label: 'Syncing', detail: p.total ? `Nimbus: ${p.done} of ${p.total}` : 'Nimbus: syncing', spin: true };
-    if (p.pending) return { icon: 'refresh-cw', label: 'Syncing', detail: `Nimbus: ${p.pending} change${p.pending === 1 ? '' : 's'} waiting`, spin: true };
-    return { icon: 'cloud-check', label: 'Synced', detail: 'Nimbus: synced' };
+    const n = this.attentionCount();
+    if (!s.realtimeEnabled || !s.realtimeToken) return { tone: 'off', icon: 'nimbus-cloud', label: 'Signed out', detail: 'Connect this device to start syncing.' };
+    if (this.connection === 'unauthorized') {
+      return { tone: 'warn', icon: 'nimbus-signed-out', label: 'Signed out', detail: this.signedOutByDashboard ? 'You signed this device out from the dashboard. Connect it again to keep syncing.' : 'Connect this device again to keep syncing. Your notes are safe here.' };
+    }
+    const attention = (detail: string): Status => ({ tone: 'warn', icon: 'nimbus-warning', label: 'Needs attention', detail });
+    if (this.vaultMismatch) return attention('Your account already has another vault. Choose which one to use.');
+    if (this.rejectedReason()) return attention(this.rejectedReason());
+    if (this.connection === 'closed') return { tone: 'offline', icon: 'nimbus-offline', label: 'Offline', detail: 'Keep writing. Your changes sync when you are back online.' };
+    if (this.connection === 'connecting') return { tone: 'busy', icon: 'nimbus-sync', label: 'Syncing', detail: 'Connecting to Nimbus.', spin: true };
+    if (!s.onboarded) return attention('Finish setup to start syncing.');
+    if (n) return attention(`${plural(n, 'file')} could not sync yet. Everything is safe on this device.`);
+    const big = p.phase === 'pushing' && p.total > 3;
+    if (big || p.phase === 'pulling' || p.phase === 'reconciling') return { tone: 'busy', icon: 'nimbus-sync', label: 'Syncing', detail: 'You can keep writing while this finishes.', spin: true, done: p.done, total: p.total };
+    if (p.pending) return { tone: 'busy', icon: 'nimbus-sync', label: 'Syncing', detail: `${plural(p.pending, 'change')} on the way.`, spin: true };
+    return { tone: 'ok', icon: 'nimbus-synced', label: 'Synced', detail: 'Every change is saved.' };
+  }
+
+  barStatus(): Status {
+    const st = this.status();
+    if (st.total || st.tone === 'warn' || st.tone === 'offline') return st;
+    if (this.saveState === 'saving' && this.savingVisible) return { tone: 'busy', icon: 'nimbus-spinner', label: 'Saving', detail: 'Saving your last edit.', spin: true };
+    if (this.saveState === 'saved') return { tone: 'ok', icon: 'nimbus-saved', label: 'Saved', detail: 'Your last edit is saved.' };
+    if (this.saveState === 'saving' && this.connection === 'open') return { tone: 'ok', icon: 'nimbus-synced', label: 'Synced', detail: 'Every change is saved.' };
+    return st;
   }
 
   updateStatus() {
     if (!this.statusEl) return;
-    const line = this.statusLine();
-    const sig = `${line.icon}|${line.label}|${line.detail}`;
+    const st = this.status();
+    const sig = `${st.icon}|${st.label}|${st.detail}`;
     if (this.statusEl.dataset.sig !== sig) {
       this.statusEl.dataset.sig = sig;
       this.statusEl.empty();
-      setIcon(this.statusEl.createSpan({ cls: 'nimbus-ic' + (line.spin ? ' nimbus-spin' : '') }), line.icon);
-      this.statusEl.createSpan({ text: line.label });
-      this.statusEl.setAttr('aria-label', line.detail);
+      setIcon(this.statusEl.createSpan({ cls: 'nimbus-ic' + (st.spin ? ' nimbus-spin' : '') }), st.icon);
+      this.statusEl.createSpan({ text: st.label });
+      this.statusEl.setAttr('aria-label', `Nimbus: ${st.detail}`);
       this.statusEl.setAttr('data-tooltip-position', 'top');
-      this.statusEl.dataset.tone = line.label === 'Needs attention' ? 'warn' : line.label === 'Synced' ? 'ok' : 'muted';
+      this.statusEl.dataset.tone = st.tone;
     }
-    this.renderBar();
+    this.renderWidgets();
     this.settingsTab?.renderLive();
   }
 
@@ -1090,6 +806,7 @@ export default class Nimbus extends Plugin {
     const known: Record<string, unknown> = {};
     for (const [k, v] of Object.entries(saved?.settings ?? {}) as [string, unknown][]) if (k in DEFAULT_SETTINGS) known[k] = v;
     this.settings = { ...DEFAULT_SETTINGS, ...(known as Partial<NeoSettings>) };
+    if (saved?.settings?.fabEnabled === undefined) this.settings.fabEnabled = Platform.isMobile;
     this.settings.realtimeUrl = this.settings.realtimeUrl.replace("//mcp-obsidian.heyswapnil.in/", "//nimbus.heyswapnil.in/");
     if (saved?.settings && saved.settings.onboarded === undefined) this.settings.onboarded = (saved.settings.realtimeSeq ?? 0) > 0;
     const state = {
@@ -1130,7 +847,7 @@ export default class Nimbus extends Plugin {
     const s = this.engine?.state;
     await this.saveData({
       settings: this.settings,
-      pendingOps: s?.pendingOps ?? {},
+      pendingOps: this.engine?.opsToSave() ?? {},
       pendingRenames: s?.pendingRenames ?? {},
       noteIds: s?.noteIds ?? {},
       baseHashes: s?.baseHashes ?? {},

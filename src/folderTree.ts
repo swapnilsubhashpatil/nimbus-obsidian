@@ -34,7 +34,7 @@ export function renderFolderTree(
   container.addClass('nimbus-tree');
   const roots = buildTree(app, hidden);
   if (!roots.length) {
-    container.createDiv({ cls: 'nimbus-tree-empty', text: 'No folders in this vault yet. Everything at the root syncs.' });
+    container.createDiv({ cls: 'nimbus-tree-empty', text: 'This vault has no folders yet. All your notes sync.' });
     return;
   }
   const open = new Set<string>(roots.map((r) => r.path));
@@ -50,7 +50,7 @@ export function renderFolderTree(
         row.setCssProps({ '--nimbus-depth': String(depth) });
         const caret = row.createSpan({ cls: 'nimbus-tree-caret' + (n.children.length ? '' : ' is-leaf') });
         if (n.children.length) {
-          setIcon(caret, open.has(n.path) ? 'chevron-down' : 'chevron-right');
+          setIcon(caret, open.has(n.path) ? 'nimbus-down' : 'nimbus-right');
           caret.onClickEvent(() => { if (open.has(n.path)) open.delete(n.path); else open.add(n.path); draw(); });
         }
         const label = row.createEl('label', { cls: 'nimbus-tree-label' });
@@ -66,9 +66,9 @@ export function renderFolderTree(
           onChange([...state].sort());
           draw();
         };
-        setIcon(label.createSpan({ cls: 'nimbus-tree-ic' }), 'folder');
+        setIcon(label.createSpan({ cls: 'nimbus-tree-ic' }), 'nimbus-folder');
         label.createSpan({ cls: 'nimbus-tree-name', text: n.name });
-        if (inherited) label.createSpan({ cls: 'nimbus-tree-meta', text: 'parent excluded' });
+        if (inherited) label.createSpan({ cls: 'nimbus-tree-meta', text: 'off with its folder' });
         if (n.children.length && open.has(n.path)) walk(n.children, depth + 1, off);
       }
     };

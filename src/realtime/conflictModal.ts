@@ -1,4 +1,5 @@
-import { App, Modal, Platform } from 'obsidian';
+import { App, Modal, Platform, setIcon } from 'obsidian';
+import { plural } from '../format';
 import { DmpCtor } from '../sync/merge';
 
 type Choice = 'mine' | 'theirs' | 'both';
@@ -65,11 +66,11 @@ function summarize(mine: string, theirs: string, side: 'mine' | 'theirs'): strin
     if (op === 1) added += n;
     else if (op === -1) removed += n;
   }
-  if (!added && !removed) return 'identical text';
+  if (!added && !removed) return 'Same text';
   const parts: string[] = [];
-  if (added) parts.push(`${added} only here`);
-  if (removed) parts.push(`${removed} only in the other`);
-  return parts.join(', ');
+  if (added) parts.push(`Has ${plural(added, 'character')} the other text does not have.`);
+  if (removed) parts.push(`Leaves out ${plural(removed, 'character')} from ${side === 'mine' ? 'the other' : 'this'} device.`);
+  return parts.join(' ');
 }
 
 function renderPane(el: HTMLElement, mine: string, theirs: string, side: 'mine' | 'theirs') {
@@ -97,7 +98,7 @@ function renderPane(el: HTMLElement, mine: string, theirs: string, side: 'mine' 
 export class MergeConflictModal extends Modal {
   private segs: Segment[];
   private decided = false;
-  private selection: Selection = 'both';
+  private picked: Selection = 'both';
   private reviewing = false;
   private optionsEl!: HTMLElement;
   private reviewEl!: HTMLElement;
@@ -152,7 +153,7 @@ export class MergeConflictModal extends Modal {
     head.createDiv({ cls: 'nimbus-cm-path', text: this.path });
     head.createDiv({
       cls: 'nimbus-cm-sub',
-      text: 'This note changed on two devices from the same starting point. Choose what to keep, then confirm. The replaced version is saved to the plugin backups, never your vault.',
+      text: 'This note was changed on two devices at the same time. Choose which text to keep. Nimbus saves a copy of the text you do not keep.',
     });
 
     this.optionsEl = contentEl.createDiv({ cls: 'nimbus-cm-options' });
@@ -162,7 +163,7 @@ export class MergeConflictModal extends Modal {
     this.reviewEl.hide();
 
     const foot = contentEl.createDiv({ cls: 'nimbus-cm-foot' });
-    this.reviewToggle = foot.createEl('button', { cls: 'nimbus-cm-linkbtn', text: 'Review each change' });
+    this.reviewToggle = foot.createEl('button', { cls: 'nimbus-cm-linkbtn', text: 'Choose line by line' });
     this.reviewToggle.onclick = () => this.toggleReview();
     this.confirmBtn = foot.createEl('button', { cls: 'mod-cta nimbus-cm-confirm', text: 'Confirm' });
     this.confirmBtn.onclick = () => this.confirm();
@@ -171,25 +172,25 @@ export class MergeConflictModal extends Modal {
 
   private renderOptions() {
     this.optionsEl.empty();
-    this.option('mine', 'Keep this device', summarize(this.mine, this.theirs, 'mine'));
-    this.option('theirs', 'Keep other device', summarize(this.mine, this.theirs, 'theirs'));
-    this.option('both', 'Keep both', 'This device, then the other');
+    this.option('mine', 'Keep the text from this device', summarize(this.mine, this.theirs, 'mine'));
+    this.option('theirs', 'Keep the text from the other device', summarize(this.mine, this.theirs, 'theirs'));
+    this.option('both', 'Keep both', 'This device first, then the other');
   }
 
   private option(value: Selection, title: string, meta: string) {
-    const btn = this.optionsEl.createEl('button', { cls: 'nimbus-cm-opt' + (this.selection === value ? ' is-selected' : '') });
+    const btn = this.optionsEl.createEl('button', { cls: 'nimbus-cm-opt' + (this.picked === value ? ' is-selected' : '') });
     btn.setAttr('role', 'radio');
-    btn.setAttr('aria-checked', String(this.selection === value));
+    btn.setAttr('aria-checked', String(this.picked === value));
     const dot = btn.createSpan({ cls: 'nimbus-cm-optdot' });
-    if (this.selection === value) dot.setText('✓');
+    if (this.picked === value) setIcon(dot, 'nimbus-check');
     const body = btn.createDiv({ cls: 'nimbus-cm-optbody' });
     body.createDiv({ cls: 'nimbus-cm-opttitle', text: title });
     body.createDiv({ cls: 'nimbus-cm-optmeta', text: meta });
     btn.onclick = () => {
-      this.selection = value;
+      this.picked = value;
       this.reviewing = false;
       this.reviewEl.hide();
-      this.reviewToggle.setText('Review each change');
+      this.reviewToggle.setText('Choose line by line');
       this.renderOptions();
       this.updateConfirm();
     };
@@ -197,14 +198,14 @@ export class MergeConflictModal extends Modal {
 
   private toggleReview() {
     this.reviewing = !this.reviewing;
-    this.reviewToggle.setText(this.reviewing ? 'Hide changes' : 'Review each change');
+    this.reviewToggle.setText(this.reviewing ? 'Hide changes' : 'Choose line by line');
     this.reviewEl.toggle(this.reviewing);
     if (this.reviewing) {
-      this.selection = 'custom';
+      this.picked = 'custom';
       this.renderOptions();
       this.renderReview();
     } else {
-      this.selection = 'both';
+      this.picked = 'both';
       this.renderOptions();
     }
     this.updateConfirm();
@@ -228,8 +229,8 @@ export class MergeConflictModal extends Modal {
         const b = tabs.createEl('button', { cls: 'nimbus-cm-tab' + (seg.choice === choice ? ' active' : ''), text: label });
         b.onclick = () => { seg.choice = choice; void idx; this.renderReview(); this.updateConfirm(); };
       };
-      mk('mine', 'Mine');
-      mk('theirs', 'Theirs');
+      mk('mine', 'This device');
+      mk('theirs', 'Other device');
       mk('both', 'Both');
       const cols = card.createDiv({ cls: 'nimbus-cm-cols' });
       const mineCol = cols.createDiv({ cls: 'nimbus-cm-col' + (seg.choice === 'mine' || seg.choice === 'both' ? ' picked' : '') });
@@ -248,7 +249,7 @@ export class MergeConflictModal extends Modal {
   }
 
   private updateConfirm() {
-    if (this.selection === 'custom') {
+    if (this.picked === 'custom') {
       const total = this.segs.filter((s) => s.kind === 'change').length;
       const chosen = this.segs.filter((s) => s.kind === 'change' && s.choice !== null).length;
       this.confirmBtn.setText(this.customReady() ? 'Confirm' : `Choose ${total - chosen} more`);
@@ -263,9 +264,9 @@ export class MergeConflictModal extends Modal {
   private confirm() {
     if (this.confirmBtn.disabled) return;
     this.decided = true;
-    if (this.selection === 'mine') this.handlers.onKeepMine();
-    else if (this.selection === 'theirs') this.handlers.onKeepTheirs();
-    else if (this.selection === 'both') this.handlers.onMerge(this.mine === this.theirs ? this.mine : this.mine + this.theirs, true);
+    if (this.picked === 'mine') this.handlers.onKeepMine();
+    else if (this.picked === 'theirs') this.handlers.onKeepTheirs();
+    else if (this.picked === 'both') this.handlers.onMerge(this.mine === this.theirs ? this.mine : this.mine + this.theirs, true);
     else this.handlers.onMerge(assemble(this.segs), false);
     this.close();
   }

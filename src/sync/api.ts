@@ -8,11 +8,13 @@ import type {
   RenameResponse,
 } from '@shared/protocol';
 import { isConflict } from '@shared/protocol';
+import type { ManualBackups } from '../format';
 import { reasonFor } from './errors';
 
-export type CloudBackup = { id: string; date: string; notes: number; bytes: number };
+export type CloudBackup = { id: string; date: string; takenAt?: number; notes: number; bytes: number; source?: 'auto' | 'manual' };
+export type CloudBackups = { backups: CloudBackup[]; manual?: ManualBackups };
 export type SettingsFile = { name: string; hash: string; updatedAt: number };
-export type ApiError ={ status: number; message: string };
+export type ApiError = { status: number; message: string };
 export type PushOutcome = { ok: PushResponse } | { conflict: ConflictResponse } | { error: ApiError };
 
 function failReason(status: number, data: unknown): string {
@@ -121,9 +123,19 @@ export class SyncApi {
     return { hash: data.hash };
   }
 
-  async backups(): Promise<CloudBackup[] | null> {
-    const r = await this.json<{ backups?: CloudBackup[] }>('GET', '/realtime/backups');
-    return r.status === 200 && Array.isArray(r.data?.backups) ? r.data.backups : null;
+  async backups(): Promise<CloudBackups | null> {
+    const r = await this.json<CloudBackups>('GET', '/realtime/backups');
+    return r.status === 200 && Array.isArray(r.data?.backups) ? r.data : null;
+  }
+
+  async backupNow(): Promise<{ created: boolean; manual?: ManualBackups } | { error: string; manual?: ManualBackups }> {
+    const r = await this.json<{ created: boolean; manual?: ManualBackups }>('POST', '/realtime/backups', {});
+    if (r.status === 200 && r.data) return r.data;
+    if (r.status === 0) return { error: 'You are offline. Try again when you are back online.' };
+    if (r.status === 404) return { error: 'Your Nimbus server cannot do this yet. Daily backups still run.' };
+    const refused = r.data as { error?: unknown; manual?: ManualBackups } | null;
+    const spoken = [409, 429, 503].includes(r.status) && typeof refused?.error === 'string';
+    return { error: spoken ? String(refused?.error) : failReason(r.status, r.data), manual: refused?.manual };
   }
 
   async backupNotes(id: string): Promise<{ path: string; size: number }[] | null> {

@@ -1,7 +1,7 @@
-import { App, Modal, Notice, Setting, TFile, normalizePath } from 'obsidian';
+import { App, TFile, normalizePath } from 'obsidian';
 import { BACKUP_NAME as NAME, expiredBackups, localDay } from './retention';
 
-export type BackupInfo = { name: string; label: string; createdAt: number; bytes: number };
+export type BackupInfo = { name: string; daily: boolean; createdAt: number; bytes: number };
 type BackupFile = { version: 1; createdAt: number; notes: Record<string, string> };
 
 export class Backups {
@@ -19,17 +19,16 @@ export class Backups {
 
   async list(): Promise<BackupInfo[]> {
     const out: BackupInfo[] = [];
-    for (const name of (await this.names()).sort().reverse()) {
+    for (const name of await this.names()) {
       const stat = await this.app.vault.adapter.stat(this.file(name));
-      const day = name.slice(0, 10);
       out.push({
         name,
-        label: name.includes('pre-restore') ? `${day}, before a restore` : day,
-        createdAt: stat?.mtime ?? 0,
+        daily: !name.includes('pre-restore'),
+        createdAt: stat?.mtime ?? new Date(`${name.slice(0, 10)}T12:00:00`).getTime(),
         bytes: stat?.size ?? 0,
       });
     }
-    return out;
+    return out.sort((a, b) => b.createdAt - a.createdAt);
   }
 
   async create(name = `${localDay()}.json`): Promise<number> {
@@ -64,8 +63,9 @@ export class Backups {
     }
   }
 
-  async remove(name: string): Promise<void> {
-    await this.app.vault.adapter.remove(this.file(name));
+  async saveBefore(): Promise<void> {
+    const stamp = new Date().toTimeString().slice(0, 8).replace(/:/g, '');
+    await this.create(`${localDay()}-pre-restore-${stamp}.json`);
   }
 
   async diff(name: string): Promise<{ path: string; state: 'missing' | 'changed'; content: string }[] | null> {
@@ -81,8 +81,7 @@ export class Backups {
   }
 
   async restore(items: { path: string; content: string }[]): Promise<number> {
-    const stamp = new Date().toTimeString().slice(0, 8).replace(/:/g, '');
-    await this.create(`${localDay()}-pre-restore-${stamp}.json`);
+    await this.saveBefore();
     let n = 0;
     for (const { path, content } of items) {
       const f = this.app.vault.getAbstractFileByPath(path);
@@ -100,109 +99,4 @@ export class Backups {
     }
     return n;
   }
-}
-
-export class RestoreModal extends Modal {
-  private picked = new Set<string>();
-
-  constructor(app: App, private backups: Backups, private backup: BackupInfo, private onDone: () => void) {
-    super(app);
-  }
-
-  async onOpen() {
-    this.modalEl.addClass('nimbus-restore');
-    const { contentEl } = this;
-    contentEl.createEl('h2', { text: `Restore from ${this.backup.label}` });
-    const status = contentEl.createEl('p', { cls: 'nimbus-ob-sub', text: 'Comparing with your vault' });
-    const items = await this.backups.diff(this.backup.name);
-    if (!items) {
-      status.setText('This backup could not be read.');
-      return;
-    }
-    if (!items.length) {
-      status.setText('Every note in this backup matches your vault. Nothing to restore.');
-      return;
-    }
-    status.setText('Pick the notes to bring back. Restored notes sync to your other devices. Notes created after this backup are left alone, and a copy of the current versions is saved first.');
-    for (const i of items) this.picked.add(i.path);
-
-    const list = contentEl.createDiv({ cls: 'nimbus-restore-list' });
-    const boxes: HTMLInputElement[] = [];
-    for (const item of items) {
-      const row = list.createEl('label', { cls: 'nimbus-restore-row' });
-      const box = row.createEl('input', { type: 'checkbox' });
-      box.checked = true;
-      boxes.push(box);
-      box.onchange = () => {
-        if (box.checked) this.picked.add(item.path);
-        else this.picked.delete(item.path);
-        refresh();
-      };
-      row.createSpan({ cls: 'nimbus-restore-path', text: item.path });
-      row.createSpan({ cls: `nimbus-restore-tag is-${item.state}`, text: item.state === 'missing' ? 'deleted since' : 'changed since' });
-    }
-
-    const foot = contentEl.createDiv({ cls: 'nimbus-ob-foot' });
-    const all = foot.createEl('button', { text: 'Select none' });
-    all.onclick = () => {
-      const on = this.picked.size === 0;
-      boxes.forEach((b, i) => {
-        b.checked = on;
-        if (on) this.picked.add(items[i].path);
-        else this.picked.delete(items[i].path);
-      });
-      refresh();
-    };
-    const go = foot.createEl('button', { cls: 'mod-warning' });
-    const refresh = () => {
-      go.setText(`Restore ${this.picked.size} note${this.picked.size === 1 ? '' : 's'}`);
-      go.disabled = this.picked.size === 0;
-      all.setText(this.picked.size ? 'Select none' : 'Select all');
-    };
-    refresh();
-    go.onclick = async () => {
-      go.disabled = true;
-      go.setText('Restoring');
-      try {
-        const n = await this.backups.restore(items.filter((i) => this.picked.has(i.path)));
-        new Notice(`Nimbus: restored ${n} note${n === 1 ? '' : 's'}`);
-      } catch (e) {
-        new Notice(`Nimbus: restore stopped: ${(e as Error).message}`);
-      }
-      this.close();
-      this.onDone();
-    };
-  }
-
-  onClose() {
-    this.contentEl.empty();
-  }
-}
-
-export function formatBytes(n: number): string {
-  if (n < 1024) return `${n} B`;
-  if (n < 1048576) return `${Math.round(n / 1024)} KB`;
-  return `${(n / 1048576).toFixed(1)} MB`;
-}
-
-export function renderBackupList(el: HTMLElement, backups: Backups, app: App, rerender: () => void): void {
-  el.empty();
-  el.createDiv({ cls: 'nimbus-tree-empty', text: 'Loading backups' });
-  void backups.list().then((list) => {
-    el.empty();
-    if (!list.length) {
-      el.createDiv({ cls: 'nimbus-tree-empty', text: 'No copies on this device yet. The first one is made a minute after Obsidian starts.' });
-      return;
-    }
-    for (const b of list) {
-      new Setting(el)
-        .setName(b.label)
-        .setDesc(`${formatBytes(b.bytes)}${b.createdAt ? `, saved ${new Date(b.createdAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}` : ''}`)
-        .addButton((btn) => btn.setButtonText('Restore').onClick(() => new RestoreModal(app, backups, b, rerender).open()))
-        .addExtraButton((btn) => btn.setIcon('trash-2').setTooltip('Delete this backup').onClick(async () => {
-          await backups.remove(b.name);
-          rerender();
-        }));
-    }
-  });
 }

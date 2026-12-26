@@ -1,5 +1,19 @@
 [
   {
+    "version": "3.2.0",
+    "date": "2026-12-26",
+    "title": "Back up now, and a clearer look",
+    "notes": [
+      "Back up now: make a backup whenever you want, from settings, the floating button or the command list. Your plan sets how many you can make each day.",
+      "The floating button is back, with a new look. It stays in the main window, and you can drag it to either side.",
+      "The status bar in your notes has a new design with clearer icons and shows progress while notes sync. It no longer covers the buttons at the top of a note.",
+      "New Appearance page: show, hide or move the status bar and the floating button.",
+      "Settings are shorter and use plainer words. Your account has its own card at the top.",
+      "Search inside a backup saved on this device, and see the date and time of each backup.",
+      "Fixed: a note edited in two places could stop asking for your choice after a restart. It now asks until you choose."
+    ]
+  },
+  {
     "version": "3.1.0",
     "date": "2026-12-25",
     "title": "Less to manage",

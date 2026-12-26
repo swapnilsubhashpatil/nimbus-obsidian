@@ -32,7 +32,7 @@ export class RealtimeClient {
   private held = false;
   private state: ConnectionState = 'closed';
   private wake = () => this.reconnectNow();
-  private visible = () => { if (activeDocument.visibilityState === 'visible') this.reconnectNow(); };
+  private visible = () => { if (window.document.visibilityState === 'visible') this.reconnectNow(); };
 
   constructor(private url: string, private token: string, private handlers: RealtimeHandlers) {}
 
@@ -48,7 +48,7 @@ export class RealtimeClient {
     this.closed = false;
     window.addEventListener('online', this.wake);
     window.addEventListener('focus', this.wake);
-    activeDocument.addEventListener('visibilitychange', this.visible);
+    window.document.addEventListener('visibilitychange', this.visible);
     this.watchdog = window.setInterval(() => this.check(), WATCHDOG_MS);
     this.connect();
   }
@@ -57,7 +57,7 @@ export class RealtimeClient {
     this.closed = true;
     window.removeEventListener('online', this.wake);
     window.removeEventListener('focus', this.wake);
-    activeDocument.removeEventListener('visibilitychange', this.visible);
+    window.document.removeEventListener('visibilitychange', this.visible);
     window.clearTimeout(this.timer);
     window.clearTimeout(this.connectTimer);
     window.clearInterval(this.watchdog);

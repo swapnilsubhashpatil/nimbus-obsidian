@@ -9,7 +9,7 @@ export function reasonFor(status: number, serverMessage?: unknown): string {
   if (status === 429) return 'Too many changes at once. Nimbus will retry in a minute.';
   if (typeof serverMessage === 'string' && !GENERIC.has(serverMessage.trim().toLowerCase())) return serverMessage;
   if (status >= 500) return 'The Nimbus server had a problem. Nimbus will retry.';
-  return 'Something went wrong. Try Resync now.';
+  return 'Something went wrong. Try Sync now.';
 }
 
 export function describe(e: unknown): string {

@@ -285,7 +285,7 @@ export class SyncEngine {
     await this.writeLocalBinary(path, blob.bytes);
     this.state.baseHashes[this.noteIdFor(path)] = blob.hash;
     delete this.state.pendingOps[path];
-    if (existing) new Notice(`Nimbus: ${path.split('/').pop()} changed on two devices. Kept the other version, this one is in the plugin backups.`);
+    if (existing) new Notice(`Nimbus: ${path.split('/').pop()} changed on two devices. Nimbus kept the other version and saved a copy of this one.`);
     return true;
   }
 
@@ -758,6 +758,12 @@ export class SyncEngine {
     return this.conflicts.values().next().value;
   }
 
+  opsToSave(): PendingOps {
+    const ops = { ...this.state.pendingOps };
+    for (const path of this.conflicts.keys()) ops[path] ??= 'modify';
+    return ops;
+  }
+
   hasConflict(path: string): boolean {
     return this.conflicts.has(path);
   }
@@ -1078,7 +1084,7 @@ export class SyncEngine {
   async pullAll() {
     const list = await this.api.list();
     if (!list) {
-      new Notice('Nimbus: could not reach the server');
+      new Notice('Nimbus: could not connect. Try again in a moment.');
       return;
     }
     const entries = list.filter(e => !e.deleted && this.inScope(e.path));
@@ -1086,7 +1092,7 @@ export class SyncEngine {
     await this.pull(entries);
     await this.events.persist();
     this.setPhase('idle');
-    new Notice(`Nimbus: pulled ${entries.length} file${entries.length === 1 ? '' : 's'}`);
+    new Notice(`Nimbus: downloaded ${entries.length} file${entries.length === 1 ? '' : 's'}.`);
   }
 
   async fixSyncErrors(): Promise<{ fixed: boolean; reason?: string }> {
@@ -1101,7 +1107,7 @@ export class SyncEngine {
     this.events.onProgress(this.progress());
     if (!failed.length) return { fixed: true };
     const reason = failed[0][1].reason;
-    new Notice(`Nimbus: ${failed.length} file${failed.length === 1 ? '' : 's'} still failing: ${reason}`, 10000);
+    new Notice(`Nimbus: ${failed.length} file${failed.length === 1 ? '' : 's'} could not sync. ${reason}`, 10000);
     return { fixed: false, reason };
   }
 

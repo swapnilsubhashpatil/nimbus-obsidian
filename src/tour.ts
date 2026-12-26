@@ -13,7 +13,11 @@ export class SpotlightTour {
   private onKey = (e: KeyboardEvent) => this.key(e);
   private onMove = () => this.schedule();
 
-  constructor(private steps: TourStep[], private onEnd: (finished: boolean) => void) {}
+  private win: Window;
+
+  constructor(private doc: Document, private steps: TourStep[], private onEnd: (finished: boolean) => void) {
+    this.win = doc.defaultView ?? window;
+  }
 
   get active(): boolean {
     return !!this.root;
@@ -21,26 +25,26 @@ export class SpotlightTour {
 
   start() {
     if (this.root || !this.steps.length) return;
-    this.returnFocus = activeDocument.activeElement;
-    this.root = activeDocument.body.createDiv({ cls: 'nimbus-tour' });
+    this.returnFocus = this.doc.activeElement;
+    this.root = this.doc.body.createDiv({ cls: 'nimbus-tour' });
     this.hole = this.root.createDiv({ cls: 'nimbus-tour-hole' });
     this.card = this.root.createDiv({ cls: 'nimbus-tour-card' });
     this.card.setAttr('role', 'dialog');
     this.card.setAttr('aria-modal', 'true');
     this.card.setAttr('aria-live', 'polite');
     this.card.tabIndex = -1;
-    window.addEventListener('keydown', this.onKey, true);
-    window.addEventListener('resize', this.onMove);
-    activeDocument.addEventListener('scroll', this.onMove, true);
+    this.win.addEventListener('keydown', this.onKey, true);
+    this.win.addEventListener('resize', this.onMove);
+    this.doc.addEventListener('scroll', this.onMove, true);
     this.show(0);
   }
 
   stop(finished = false) {
     if (!this.root) return;
-    window.removeEventListener('keydown', this.onKey, true);
-    window.removeEventListener('resize', this.onMove);
-    activeDocument.removeEventListener('scroll', this.onMove, true);
-    window.cancelAnimationFrame(this.frame);
+    this.win.removeEventListener('keydown', this.onKey, true);
+    this.win.removeEventListener('resize', this.onMove);
+    this.doc.removeEventListener('scroll', this.onMove, true);
+    this.win.cancelAnimationFrame(this.frame);
     this.root.remove();
     this.root = this.hole = this.card = undefined;
     if (this.returnFocus?.instanceOf(HTMLElement) && this.returnFocus.isConnected) this.returnFocus.focus();
@@ -65,12 +69,12 @@ export class SpotlightTour {
     next.onclick = () => (last ? this.stop(true) : this.show(i + 1));
     step.target()?.scrollIntoView({ block: 'center', behavior: 'auto' });
     this.schedule();
-    window.setTimeout(() => next.focus(), 0);
+    this.win.setTimeout(() => next.focus(), 0);
   }
 
   private schedule() {
-    window.cancelAnimationFrame(this.frame);
-    this.frame = window.requestAnimationFrame(() => this.place());
+    this.win.cancelAnimationFrame(this.frame);
+    this.frame = this.win.requestAnimationFrame(() => this.place());
   }
 
   private place() {
@@ -78,8 +82,8 @@ export class SpotlightTour {
     if (!root || !hole || !card) return;
     const target = this.steps[this.index].target();
     if (target && !target.isConnected) { this.stop(false); return; }
-    const vw = window.innerWidth;
-    const vh = window.innerHeight;
+    const vw = this.win.innerWidth;
+    const vh = this.win.innerHeight;
     const cw = Math.min(320, vw - 24);
     card.setCssStyles({ width: `${cw}px` });
     const ch = card.offsetHeight;
@@ -117,12 +121,12 @@ export class SpotlightTour {
     } else if (e.key === 'Tab') {
       const buttons = Array.from(card.querySelectorAll('button'));
       if (!buttons.length) return;
-      const at = buttons.indexOf(activeDocument.activeElement as HTMLButtonElement);
+      const at = buttons.indexOf(this.doc.activeElement as HTMLButtonElement);
       const next = e.shiftKey ? (at <= 0 ? buttons.length - 1 : at - 1) : (at + 1) % buttons.length;
       buttons[next].focus();
     } else if (e.key === 'Enter' || e.key === ' ') {
-      if (!card.contains(activeDocument.activeElement)) return;
-      (activeDocument.activeElement as HTMLElement).click();
+      if (!card.contains(this.doc.activeElement)) return;
+      (this.doc.activeElement as HTMLElement).click();
     } else return;
     e.preventDefault();
     e.stopImmediatePropagation();

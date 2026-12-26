@@ -1,13 +1,13 @@
 {
   "name": "nimbus-obsidian",
-  "version": "3.1.0",
+  "version": "3.2.0",
   "description": "Give ChatGPT, Claude, and other AI apps access to your vault through Nimbus, with live sync across devices, presence, edit locks, and conflict merging.",
   "main": "main.js",
   "scripts": {
     "build": "node esbuild.config.mjs production",
     "dev": "node esbuild.config.mjs",
     "typecheck": "tsc --noEmit",
-    "check": "node --import tsx checks/merge.check.ts && node --import tsx checks/retention.check.ts && node --import tsx checks/errors.check.ts && node --import tsx checks/settingsSync.check.ts && node --import tsx checks/conflict.check.ts && node --import tsx checks/yjs.check.ts",
+    "check": "node --import tsx checks/merge.check.ts && node --import tsx checks/retention.check.ts && node --import tsx checks/errors.check.ts && node --import tsx checks/format.check.ts && node --import tsx checks/settingsSync.check.ts && node --import tsx checks/conflict.check.ts && node --import tsx checks/yjs.check.ts",
     "lint": "eslint src"
   },
   "keywords": [

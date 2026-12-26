@@ -13,7 +13,12 @@ export interface NeoSettings {
   lastSyncedAt: number;
   syncAttachments: boolean;
   conflictBackups: boolean;
+  barEnabled: boolean;
+  barCompact: boolean;
   widgetAnchor: WidgetAnchor;
+  fabEnabled: boolean;
+  fabSide: 'left' | 'right';
+  fabPos: { x: number; y: number } | null;
   backupEnabled: boolean;
   backupRetentionDays: number;
   tourDone: boolean;
@@ -53,7 +58,12 @@ export const DEFAULT_SETTINGS: NeoSettings = {
   lastSyncedAt: 0,
   syncAttachments: true,
   conflictBackups: true,
+  barEnabled: true,
+  barCompact: false,
   widgetAnchor: 'top-right',
+  fabEnabled: false,
+  fabSide: 'right',
+  fabPos: null,
   backupEnabled: true,
   backupRetentionDays: 7,
   tourDone: false,

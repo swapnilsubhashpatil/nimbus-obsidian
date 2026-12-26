@@ -59,7 +59,7 @@ export function otherSyncWarning(tools: string[]): string | null {
   if (!tools.length) return null;
   const names = tools.length === 1 ? tools[0] : `${tools.slice(0, -1).join(', ')} and ${tools[tools.length - 1]}`;
   const lead = names.charAt(0).toUpperCase() + names.slice(1);
-  return `${lead} also ${tools.length === 1 ? 'syncs' : 'sync'} this vault. Use one sync tool per vault, or notes can be duplicated or overwritten.`;
+  return `${lead} ${tools.length === 1 ? 'is' : 'are'} also on for this vault. Use only one sync tool, or you may see duplicate notes.`;
 }
 
 const VAULT_ID_PATH = '.nimbus/vault-id';
