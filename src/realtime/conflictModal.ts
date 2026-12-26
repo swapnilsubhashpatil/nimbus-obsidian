@@ -163,7 +163,7 @@ export class MergeConflictModal extends Modal {
     this.reviewEl.hide();
 
     const foot = contentEl.createDiv({ cls: 'nimbus-cm-foot' });
-    this.reviewToggle = foot.createEl('button', { cls: 'nimbus-cm-linkbtn', text: 'Choose line by line' });
+    this.reviewToggle = foot.createEl('button', { text: 'Choose line by line' });
     this.reviewToggle.onclick = () => this.toggleReview();
     this.confirmBtn = foot.createEl('button', { cls: 'mod-cta nimbus-cm-confirm', text: 'Confirm' });
     this.confirmBtn.onclick = () => this.confirm();

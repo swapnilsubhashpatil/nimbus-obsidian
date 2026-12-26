@@ -62,7 +62,7 @@ export class SpotlightTour {
     card.createDiv({ cls: 'nimbus-tour-title', text: step.title });
     card.createDiv({ cls: 'nimbus-tour-body', text: step.body });
     const foot = card.createDiv({ cls: 'nimbus-tour-foot' });
-    if (!last) foot.createEl('button', { cls: 'nimbus-tour-skip', text: 'Skip tour' }).onclick = () => this.stop(false);
+    if (!last) foot.createEl('button', { text: 'Skip tour' }).onclick = () => this.stop(false);
     foot.createSpan({ cls: 'nimbus-tour-count', text: `${i + 1} of ${this.steps.length}` });
     if (i > 0) foot.createEl('button', { text: 'Back' }).onclick = () => this.show(i - 1);
     const next = foot.createEl('button', { cls: 'mod-cta', text: last ? 'Done' : 'Next' });

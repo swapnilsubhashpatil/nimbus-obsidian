@@ -201,7 +201,7 @@ export class NeoSettingsTab extends PluginSettingTab {
     else if (prog.conflicts) button(`Resolve ${plural(prog.conflicts, 'conflict')}`, null, () => plugin.resolveConflicts(), 'mod-cta');
     else if (prog.stuck.length) button('Fix sync errors', 'fix', () => void this.act('fix', () => plugin.engine.fixSyncErrors()), 'mod-cta');
     else button('Sync now', 'sync', () => void this.act('sync', () => plugin.syncNow()));
-    button('Disconnect', null, () => plugin.confirmDisconnect(), 'nimbus-quiet');
+    button('Disconnect', null, () => plugin.confirmDisconnect());
   }
 
   private renderDevices() {

@@ -30,6 +30,7 @@ class ConfirmModal extends Modal {
   }
 
   onOpen() {
+    this.modalEl.addClass('nimbus-onboard');
     this.contentEl.createEl('h2', { text: this.title });
     this.contentEl.createEl('p', { cls: 'nimbus-ob-sub', text: this.body });
     const foot = this.contentEl.createDiv({ cls: 'nimbus-ob-foot' });
@@ -104,6 +105,7 @@ export default class Nimbus extends Plugin {
         });
       this.registerEvent(this.app.workspace.on('active-leaf-change', () => this.onActiveChange()));
       this.registerEvent(this.app.workspace.on('file-open', () => this.onActiveChange()));
+      this.register(() => this.sizes.disconnect());
       this.registerEvent(this.app.workspace.on('layout-change', () => this.mountBar()));
       this.registerEvent(this.app.workspace.on('resize', () => this.mountBar()));
       this.registerEvent(this.app.workspace.on('editor-change', (editor: Editor, info: MarkdownView | MarkdownFileInfo) => {
@@ -663,8 +665,18 @@ export default class Nimbus extends Plugin {
     return this.progress.phase !== 'offline' && !this.progress.stuck.length;
   }
 
+  private watchSizes(view: MarkdownView | null) {
+    const els = [view?.containerEl, view?.containerEl.querySelector('.view-header'), window.document.querySelector('.mobile-navbar')].filter((el): el is Element => !!el);
+    if (els.length === this.watched.length && els.every((el, i) => el === this.watched[i])) return;
+    this.watched = els;
+    this.sizes.disconnect();
+    els.forEach((el) => this.sizes.observe(el));
+  }
+
   mountBar() {
-    this.bar.mount(this.app.workspace.getActiveViewOfType(MarkdownView));
+    const view = this.app.workspace.getActiveViewOfType(MarkdownView);
+    this.watchSizes(view);
+    this.bar.mount(view);
     this.fab.mount();
     this.renderReadonly();
   }
@@ -691,6 +703,8 @@ export default class Nimbus extends Plugin {
     this.fab.render();
   }
 
+  private watched: Element[] = [];
+  private sizes = new ResizeObserver(() => this.mountBar());
   private conflictModal?: { path: string; modal: MergeConflictModal };
 
   resolveConflicts() {

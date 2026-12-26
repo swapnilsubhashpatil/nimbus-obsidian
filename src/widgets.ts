@@ -16,17 +16,7 @@ export const ANCHORS: Record<WidgetAnchor, string> = {
   'bottom-left': 'Bottom left',
 };
 
-const COLORS = ['blue', 'pink', 'purple', 'cyan', 'yellow'];
-const deviceColors = new Map<string, string>();
-
-function deviceColor(id: string): string {
-  let color = deviceColors.get(id);
-  if (!color) {
-    color = COLORS[deviceColors.size % COLORS.length];
-    deviceColors.set(id, color);
-  }
-  return color;
-}
+const isSyncing = (st: Status) => !!st.spin && st.icon === 'nimbus-sync';
 
 export function tile(parent: HTMLElement, icon: string, tone: Tone | 'accent' = 'accent', spin = false): HTMLElement {
   const el = parent.createSpan({ cls: 'nimbus-tile' + (spin ? ' nimbus-spin' : '') });
@@ -37,7 +27,6 @@ export function tile(parent: HTMLElement, icon: string, tone: Tone | 'accent' = 
 
 export function deviceTile(parent: HTMLElement, p: Peer, editing = false): HTMLElement {
   const el = parent.createSpan({ cls: 'nimbus-tile nimbus-device' + (editing ? ' is-editing' : '') });
-  el.setCssProps({ '--nimbus-tone': `var(--color-${deviceColor(p.deviceId)})` });
   setIcon(el, deviceIcon(p.device || ''));
   return el;
 }
@@ -120,7 +109,6 @@ export class NoteBar {
   private iconEl!: HTMLElement;
   private labelEl!: HTMLElement;
   private countEl!: HTMLElement;
-  private fillEl!: HTMLElement;
   private pop?: { el: HTMLElement; kind: PopKind; sig: string; off: () => void };
   private snap?: HTMLElement;
   private dragging = false;
@@ -172,7 +160,6 @@ export class NoteBar {
     this.iconEl = this.stateEl.createSpan({ cls: 'nimbus-tile' });
     this.labelEl = this.stateEl.createSpan({ cls: 'nimbus-bar-label' });
     this.countEl = this.stateEl.createSpan({ cls: 'nimbus-bar-count' });
-    this.fillEl = this.bar.createDiv({ cls: 'nimbus-bar-track' }).createDiv({ cls: 'nimbus-bar-fill' });
     this.drag(layer);
   }
 
@@ -204,7 +191,8 @@ export class NoteBar {
     if (this.changed('state', `${st.tone}|${st.icon}|${st.label}|${st.detail}`)) {
       this.bar.dataset.tone = st.tone;
       this.iconEl.dataset.tone = st.tone;
-      this.iconEl.toggleClass('nimbus-spin', !!st.spin);
+      this.bar.toggleClass('is-syncing', isSyncing(st));
+      this.iconEl.toggleClass('nimbus-spin', !!st.spin && !isSyncing(st));
       setIcon(this.iconEl, st.icon);
       this.labelEl.setText(st.label);
       this.stateEl.setAttr('aria-label', `${st.label}. ${st.detail}`);
@@ -216,8 +204,6 @@ export class NoteBar {
         this.countEl.setText(`${st.done} of ${total}`);
         this.countEl.setCssProps({ '--nimbus-ch': String(String(total).length * 2 + 4) });
       }
-      this.bar.toggleClass('has-progress', total > 0);
-      this.fillEl.setCssProps({ '--nimbus-pct': total ? String(Math.min(1, (st.done ?? 0) / total)) : '0' });
     }
     if (this.pop && this.pop.sig !== this.popSig(this.pop.kind)) this.fillPopover();
   }
@@ -405,8 +391,9 @@ export class FloatingButton {
     if (sig === this.sig) return;
     this.sig = sig;
     this.btn.empty();
+    this.btn.toggleClass('is-syncing', isSyncing(st));
     this.btn.dataset.tone = st.tone === 'warn' ? 'warn' : st.tone === 'offline' ? 'offline' : 'accent';
-    const ic = this.btn.createSpan({ cls: 'nimbus-ic' + (st.spin && !this.menu ? ' nimbus-spin' : '') });
+    const ic = this.btn.createSpan({ cls: 'nimbus-ic' + (st.spin && !isSyncing(st) && !this.menu ? ' nimbus-spin' : '') });
     setIcon(ic, this.menu ? 'nimbus-x' : st.tone === 'ok' ? 'nimbus-cloud' : st.icon);
     if (issues && !this.menu) this.btn.createSpan({ cls: 'nimbus-badge', text: String(issues) });
     this.btn.setAttr('aria-label', this.menu ? 'Close Nimbus menu' : `Nimbus. ${st.label}`);

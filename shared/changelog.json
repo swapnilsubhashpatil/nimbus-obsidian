@@ -1,5 +1,17 @@
 [
   {
+    "version": "3.2.1",
+    "date": "2026-12-27",
+    "title": "Clearer buttons and device logos",
+    "notes": [
+      "While notes sync, a green light moves around the edge of the status bar and the floating button. The line under the status bar is gone.",
+      "Devices now show their real logos: Windows, Apple, Android and Linux.",
+      "Every action is now a clear button, including Disconnect, Skip tour and Choose line by line.",
+      "The status bar, buttons and icons now use the Nimbus green, without shiny edges.",
+      "Fixed: on phones, the status bar and floating button could start in the wrong place."
+    ]
+  },
+  {
     "version": "3.2.0",
     "date": "2026-12-26",
     "title": "Back up now, and a clearer look",

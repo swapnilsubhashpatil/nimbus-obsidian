@@ -1,3 +1,13 @@
+.nimbus-bar, .nimbus-pop, .nimbus-fab-wrap, .nimbus-account, .nimbus-settings, .nimbus-tour,
+.nimbus-cm-modal, .nimbus-onboard, .nimbus-restore, .nimbus-whatsnew {
+  --interactive-accent: #12877a;
+  --interactive-accent-hover: #0f7468;
+  --text-on-accent: #fff;
+  --text-accent: #12877a;
+  --checkbox-color: #12877a;
+  --checkbox-color-hover: #0f7468;
+}
+.theme-dark :is(.nimbus-bar, .nimbus-pop, .nimbus-account, .nimbus-settings, .nimbus-cm-modal, .nimbus-onboard) { --text-accent: #4fc4ae; }
 .nimbus-ic,
 .nimbus-tile { display: inline-flex; align-items: center; justify-content: center; flex: 0 0 auto; }
 .nimbus-ic .svg-icon { display: block; width: 16px; height: 16px; }
@@ -13,10 +23,29 @@
   border-radius: 7px;
   color: #fff;
   background: linear-gradient(180deg, color-mix(in srgb, var(--nimbus-tone) 92%, #fff), color-mix(in srgb, var(--nimbus-tone) 78%, #000));
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.35), inset 0 -1.5px 0 rgba(0, 0, 0, 0.22);
 }
 .nimbus-tile .svg-icon { display: block; width: 16px; height: 16px; color: inherit; }
-.nimbus-tile[data-tone="ok"] { --nimbus-tone: var(--color-green); }
+.nimbus-tile.nimbus-device { background: var(--background-modifier-border); color: var(--text-normal); }
+.nimbus-bar.is-syncing,
+button.nimbus-fab.is-syncing { isolation: isolate; border-color: transparent; background-clip: padding-box; }
+.nimbus-bar.is-syncing::before,
+button.nimbus-fab.is-syncing::before {
+  content: "";
+  position: absolute;
+  z-index: -2;
+  inset: 0;
+  border-radius: inherit;
+  background: conic-gradient(from var(--nimbus-turn, 0deg), #0e6e63, #4fc4ae, #b9f5e6, #4fc4ae, #0e6e63);
+  animation: nimbus-turn 2.4s linear infinite;
+}
+.nimbus-bar.is-syncing::after,
+button.nimbus-fab.is-syncing::after { content: ""; position: absolute; z-index: -1; inset: 2px; border-radius: 9px; background: var(--background-primary); }
+button.nimbus-fab.is-syncing::after { inset: 3px; border-radius: 12px; background: var(--nimbus-tone); }
+@property --nimbus-turn { syntax: "<angle>"; inherits: false; initial-value: 0deg; }
+@keyframes nimbus-turn { to { --nimbus-turn: 360deg; } }
+.nimbus-bar .nimbus-bar-state .nimbus-tile { background: none; color: var(--nimbus-tone); }
+.theme-dark .nimbus-bar .nimbus-bar-state .nimbus-tile:is([data-tone="ok"], [data-tone="busy"]) { color: #4fc4ae; }
+.nimbus-bar .nimbus-bar-state .nimbus-tile .svg-icon { width: 20px; height: 20px; }
 .nimbus-tile[data-tone="warn"] { --nimbus-tone: var(--color-orange); }
 .nimbus-tile[data-tone="offline"],
 .nimbus-tile[data-tone="off"] { --nimbus-tone: #7b8494; }
@@ -49,8 +78,8 @@
   overflow: hidden;
   border-radius: 11px;
   border: 1px solid var(--background-modifier-border);
-  background: linear-gradient(180deg, color-mix(in srgb, var(--background-primary) 94%, #fff), var(--background-primary));
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.08), 0 1.5px 0 var(--background-modifier-border), 0 4px 12px rgba(0, 0, 0, 0.14);
+  background: var(--background-primary);
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.14);
   color: var(--text-normal);
   font-family: var(--font-interface);
   font-size: var(--font-ui-smaller);
@@ -85,11 +114,8 @@
 .nimbus-bar .nimbus-seg[style*="display: none"] { display: none; }
 .nimbus-bar-state .nimbus-bar-label { min-width: 3.7em; text-align: left; font-weight: var(--font-medium); }
 .nimbus-bar-count { min-width: calc(var(--nimbus-ch, 6) * 0.92ch); color: var(--text-muted); font-variant-numeric: tabular-nums; text-align: right; }
-.nimbus-device.is-editing { box-shadow: inset 0 0 0 1.5px #fff, 0 0 0 1.5px var(--interactive-accent); }
+.nimbus-device.is-editing { box-shadow: 0 0 0 1.5px var(--interactive-accent); }
 .nimbus-more { background: var(--background-modifier-border); color: var(--text-muted); font-size: 10px; font-weight: var(--font-semibold); }
-.nimbus-bar-track { position: absolute; left: 0; right: 0; bottom: 0; height: 3px; background: color-mix(in srgb, var(--interactive-accent) 18%, transparent); opacity: 0; transition: opacity 200ms ease; }
-.nimbus-bar.has-progress .nimbus-bar-track { opacity: 1; }
-.nimbus-bar-fill { height: 100%; width: 100%; background: var(--interactive-accent); transform: scaleX(var(--nimbus-pct, 0)); transform-origin: 0 50%; transition: transform 250ms ease; }
 
 .nimbus-layer.is-compact .nimbus-bar-label,
 .nimbus-layer.is-compact .nimbus-bar-count { display: none; }
@@ -168,7 +194,7 @@ button.nimbus-fab,
   border-radius: 15px;
   color: #fff;
   background: linear-gradient(165deg, color-mix(in srgb, var(--nimbus-tone) 72%, #fff), var(--nimbus-tone) 48%, color-mix(in srgb, var(--nimbus-tone) 84%, #000));
-  box-shadow: inset 0 1.5px 0 rgba(255, 255, 255, 0.45), inset 0 -1px 0 rgba(0, 0, 0, 0.15), 0 4px 0 color-mix(in srgb, var(--nimbus-tone) 62%, #000), 0 10px 18px rgba(0, 0, 0, 0.28);
+  box-shadow: 0 3px 6px color-mix(in srgb, var(--nimbus-tone) 45%, transparent), 0 10px 20px rgba(0, 0, 0, 0.28);
   touch-action: none;
   cursor: pointer;
   transition: transform 90ms ease, box-shadow 90ms ease;
@@ -179,8 +205,8 @@ button.nimbus-fab[data-tone="offline"] { --nimbus-tone: #7b8494; }
 @media (hover: hover) { button.nimbus-fab:hover { filter: brightness(1.06); } }
 button.nimbus-fab:active,
 button.nimbus-fab[aria-expanded="true"] {
-  transform: translateY(3px);
-  box-shadow: inset 0 1.5px 0 rgba(255, 255, 255, 0.3), 0 1px 0 color-mix(in srgb, var(--nimbus-tone) 62%, #000), 0 4px 10px rgba(0, 0, 0, 0.26);
+  transform: translateY(1px);
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.26);
 }
 button.nimbus-fab:focus-visible { outline: 2px solid var(--background-modifier-border-focus); outline-offset: 3px; }
 .nimbus-badge { min-width: 18px; height: 18px; padding: 0 5px; border-radius: 6px; background: var(--color-red); color: #fff; font-size: 11px; font-weight: var(--font-semibold); line-height: 18px; text-align: center; }
@@ -190,13 +216,13 @@ button.nimbus-fab:focus-visible { outline: 2px solid var(--background-modifier-b
   position: absolute;
   display: flex;
   flex-direction: column;
-  gap: 2px;
+  gap: 6px;
   width: 204px;
   padding: 6px;
   border-radius: 14px;
   border: 1px solid var(--background-modifier-border);
   background: var(--background-primary);
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.08), 0 2px 0 var(--background-modifier-border), 0 12px 28px rgba(0, 0, 0, 0.24);
+  box-shadow: 0 12px 28px rgba(0, 0, 0, 0.24);
   animation: nimbus-rise 130ms ease-out;
 }
 @keyframes nimbus-rise { from { opacity: 0; transform: translateY(6px); } }
@@ -213,16 +239,16 @@ button.nimbus-fab-item,
   width: 100%;
   height: 38px;
   padding: 0 8px;
-  border: none;
+  border: 1px solid var(--background-modifier-border);
   border-radius: 9px;
-  background: transparent;
+  background: var(--interactive-normal);
   box-shadow: none;
   color: var(--text-normal);
   font-size: var(--font-ui-small);
 }
 .is-mobile button.nimbus-fab-item { height: 44px; }
 button.nimbus-fab-item:hover,
-button.nimbus-fab-item:focus-visible { background: var(--background-modifier-hover); }
+button.nimbus-fab-item:focus-visible { background: var(--interactive-hover); }
 
 .nimbus-status { display: inline-flex; align-items: center; gap: 5px; }
 .nimbus-status[data-tone="ok"] .nimbus-ic { color: var(--text-success); }
@@ -243,7 +269,6 @@ button.nimbus-fab-item:focus-visible { background: var(--background-modifier-hov
   border-radius: 12px;
   color: #fff;
   background: linear-gradient(165deg, color-mix(in srgb, var(--interactive-accent) 76%, #fff), var(--interactive-accent) 50%, color-mix(in srgb, var(--interactive-accent) 84%, #000));
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.4), inset 0 -2px 0 rgba(0, 0, 0, 0.18);
   font-size: var(--font-ui-large);
   font-weight: var(--font-semibold);
 }
@@ -255,8 +280,6 @@ button.nimbus-fab-item:focus-visible { background: var(--background-modifier-hov
 .nimbus-state .nimbus-pop-text { flex: 1 1 200px; }
 .nimbus-actions { display: flex; flex-wrap: wrap; gap: 8px; }
 .nimbus-actions button { display: inline-flex; align-items: center; gap: 6px; }
-.nimbus-actions .nimbus-quiet { background: transparent; box-shadow: none; color: var(--text-muted); }
-@media (hover: hover) { .nimbus-actions .nimbus-quiet:hover { background: var(--background-modifier-hover); color: var(--text-normal); } }
 .nimbus-warnline { display: flex; align-items: flex-start; gap: 8px; color: var(--text-normal); font-size: var(--font-ui-smaller); line-height: 1.4; }
 .nimbus-warnline .nimbus-ic { color: var(--color-orange); }
 
@@ -295,7 +318,8 @@ button.nimbus-pager-btn { width: 30px; height: 30px; padding: 0; }
 @media (prefers-reduced-motion: reduce) {
   .nimbus-spin .svg-icon { animation-duration: 2.4s; }
   .nimbus-fab-menu { animation: none; }
-  .nimbus-bar-fill, button.nimbus-fab { transition: none; }
+  .nimbus-bar.is-syncing::before, button.nimbus-fab.is-syncing::before { animation: none; }
+  button.nimbus-fab { transition: none; }
 }
 
 .nimbus-cm-modal { width: min(920px, 94vw); }
@@ -311,7 +335,7 @@ button.nimbus-pager-btn { width: 30px; height: 30px; padding: 0; }
 .nimbus-cm-same {
   font-family: var(--font-monospace); font-size: var(--font-ui-smaller);
   color: var(--text-faint); white-space: pre-wrap;
-  padding: 4px 10px; border-left: 2px solid var(--background-modifier-border);
+  padding: 4px 10px;
 }
 .nimbus-cm-card { border: 1px solid var(--background-modifier-border); border-radius: 8px; overflow: hidden; }
 .nimbus-cm-card.is-resolved { border-color: color-mix(in srgb, var(--text-success) 40%, var(--background-modifier-border)); }
@@ -319,8 +343,8 @@ button.nimbus-pager-btn { width: 30px; height: 30px; padding: 0; }
 .nimbus-cm-check { color: var(--text-success); font-weight: 700; }
 .nimbus-cm-kept { color: var(--text-muted); font-size: var(--font-ui-smaller); flex: 1; }
 .nimbus-cm-edit { font-size: var(--font-ui-smaller); }
-.nimbus-cm-tabs { display: flex; background: var(--background-secondary); border-bottom: 1px solid var(--background-modifier-border); }
-.nimbus-cm-modal button.nimbus-cm-tab { border: none; border-radius: 0; background: transparent; padding: 6px 14px; font-size: var(--font-ui-smaller); cursor: pointer; color: var(--text-muted); box-shadow: none; }
+.nimbus-cm-tabs { display: flex; gap: 6px; padding: 8px; background: var(--background-secondary); border-bottom: 1px solid var(--background-modifier-border); }
+.nimbus-cm-modal button.nimbus-cm-tab { font-size: var(--font-ui-smaller); }
 .nimbus-cm-modal button.nimbus-cm-tab.active { color: var(--text-on-accent); background: var(--interactive-accent); }
 .nimbus-cm-cols { display: grid; grid-template-columns: 1fr 1fr; gap: 1px; background: var(--background-modifier-border); }
 .nimbus-cm-col { background: var(--background-primary); padding: 8px 10px; opacity: 0.6; }
@@ -385,12 +409,6 @@ button.nimbus-pager-btn { width: 30px; height: 30px; padding: 0; }
 }
 .nimbus-cm-confirm { min-width: 120px; }
 .nimbus-cm-confirm.is-disabled { opacity: 0.5; cursor: not-allowed; }
-.nimbus-cm-modal button.nimbus-cm-linkbtn {
-  background: transparent; border: none; box-shadow: none;
-  color: var(--text-accent); cursor: pointer; padding: 6px 2px;
-  font-size: var(--font-ui-smaller);
-}
-.nimbus-cm-modal button.nimbus-cm-linkbtn:hover { text-decoration: underline; }
 .nimbus-cm-modal.is-mobile { width: 96vw; }
 @media (max-width: 600px) {
   .nimbus-cm-foot { flex-direction: column-reverse; align-items: stretch; }
@@ -450,9 +468,8 @@ button.nimbus-pager-btn { width: 30px; height: 30px; padding: 0; }
 }
 .nimbus-tour-title { font-weight: var(--font-semibold); color: var(--text-normal); font-size: var(--font-ui-medium); }
 .nimbus-tour-body { color: var(--text-muted); font-size: var(--font-ui-small); margin-top: 6px; }
-.nimbus-tour-foot { display: flex; align-items: center; gap: 8px; margin-top: 16px; }
+.nimbus-tour-foot { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 16px; }
 .nimbus-tour-count { color: var(--text-muted); font-size: var(--font-ui-smaller); margin-right: auto; }
-.nimbus-tour button.nimbus-tour-skip { background: transparent; box-shadow: none; color: var(--text-muted); padding: 0 4px; }
 @media (prefers-reduced-motion: reduce) {
   .nimbus-tour-hole, .nimbus-tour-card { transition: none; }
 }
