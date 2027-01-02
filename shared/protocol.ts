@@ -17,6 +17,7 @@ export type Change = {
   fromPath?: string;
   toPath?: string;
   tool?: string;
+  missing?: boolean;
 };
 
 export type Peer = { deviceId: string; device: string; editing: string | null };
@@ -65,6 +66,7 @@ export type ListEntry = {
   noteId: string | null;
   kind: FileKind;
   size: number | null;
+  missing?: boolean;
 };
 
 export type ContentEntry = { path: string; content: string | null; hash: string | null; deleted: boolean };
@@ -101,6 +103,7 @@ export type VaultMismatchMessage = { type: "vault-mismatch" };
 
 export const SIGNED_OUT_CLOSE_CODE = 4401;
 export const SIGNED_OUT_REASON = "signed-out";
+export const REJECTED_CLOSE_CODE = 4403;
 export const DEVICE_HEADER = "x-nimbus-device";
 
 export const SETTINGS_FILES = ["appearance.json", "hotkeys.json", "core-plugins.json", "community-plugins.json"];

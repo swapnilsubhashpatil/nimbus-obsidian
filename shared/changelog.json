@@ -1,5 +1,16 @@
 [
   {
+    "version": "3.2.2",
+    "date": "2027-01-02",
+    "title": "Safer pictures and PDFs",
+    "notes": [
+      "Fixed: after you turned off \"Images and other files\" on one device, Nimbus could delete those files from your other devices and Google Drive. Please update every device.",
+      "Fixed: a picture or PDF that did not download completely could replace the good copy on your device. Nimbus now checks each file before saving it.",
+      "If a picture or PDF changes while Nimbus is downloading another version, Nimbus keeps a copy of yours.",
+      "The Obsidian settings row now has a See plans button that opens the Plan page."
+    ]
+  },
+  {
     "version": "3.2.1",
     "date": "2026-12-27",
     "title": "Clearer buttons and device logos",

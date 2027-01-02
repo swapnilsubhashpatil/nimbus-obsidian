@@ -190,6 +190,7 @@ export class SyncApi {
       return null;
     }
     if (res.status !== 200) return null;
-    return { bytes: res.arrayBuffer, hash: res.headers['x-content-hash'] ?? '' };
+    const hash = Object.entries(res.headers).find(([name]) => name.toLowerCase() === 'x-content-hash')?.[1];
+    return { bytes: res.arrayBuffer, hash: hash ?? '' };
   }
 }

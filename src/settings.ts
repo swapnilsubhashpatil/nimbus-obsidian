@@ -273,7 +273,7 @@ export class NeoSettingsTab extends PluginSettingTab {
       row.setName('Obsidian settings');
       if (s.account?.settingsSync === false) {
         row.setDesc('Keep the same theme, hotkeys and plugins on every device. Part of the Plus and Pro plans.')
-          .addButton((b) => b.setButtonText('Request Plus').onClick(() => plugin.openDashboard('/dashboard/profile')));
+          .addButton((b) => b.setButtonText('See plans').onClick(() => plugin.openDashboard('/dashboard/plan')));
         return;
       }
       row.setDesc(plugin.settingsSyncNote || 'Keep the same theme, hotkeys and list of plugins on every device.')

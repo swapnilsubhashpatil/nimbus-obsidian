@@ -66,6 +66,7 @@ export class SyncEngine {
   private seenSeq = new Map<string, number>();
   private liveAgain = new Set<string>();
   private synced = new Map<string, string>();
+  private wanted = new Set<string>();
 
   constructor(
     private app: App,
@@ -278,14 +279,18 @@ export class SyncEngine {
     await this.backups.writeBinary(`${safe}--${label}--${stamp}${ext}`, await this.app.vault.readBinary(f));
   }
 
-  private async takeServerBlob(path: string, existing: TFile | null): Promise<boolean> {
-    if (existing) await this.backupBinary(existing, 'this-device');
+  private async takeServerBlob(path: string): Promise<boolean> {
     const blob = await this.api.getBlob(path);
-    if (!blob) return false;
-    await this.writeLocalBinary(path, blob.bytes);
-    this.state.baseHashes[this.noteIdFor(path)] = blob.hash;
+    if (!blob || (await sha256(blob.bytes)) !== blob.hash) return false;
+    const noteId = this.noteIdFor(path);
+    const existing = this.app.vault.getAbstractFileByPath(path);
+    const localHash = existing instanceof TFile ? await this.localHash(existing) : null;
+    const changed = existing instanceof TFile && localHash !== blob.hash && localHash !== this.state.baseHashes[noteId];
+    if (changed) await this.backupBinary(existing, 'this-device');
+    if (localHash !== blob.hash) await this.writeLocalBinary(path, blob.bytes);
+    this.state.baseHashes[noteId] = blob.hash;
     delete this.state.pendingOps[path];
-    if (existing) new Notice(`Nimbus: ${path.split('/').pop()} changed on two devices. Nimbus kept the other version and saved a copy of this one.`);
+    if (changed) new Notice(`Nimbus: ${path.split('/').pop()} changed on two devices. Nimbus kept the other version and saved a copy of this one.`);
     return true;
   }
 
@@ -418,11 +423,12 @@ export class SyncEngine {
   }
 
   onDelete(f: TAbstractFile) {
-    if (this.exclude(f.path)) return;
+    delete this.state.snapshot[f.path];
+    if (f instanceof TFolder ? this.exclude(f.path) : !this.inScope(f.path)) return;
     if (f instanceof TFolder) {
       const prefix = f.path + '/';
       for (const path of Object.keys(this.state.noteIds)) {
-        if (path.startsWith(prefix) && this.state.pendingOps[path] !== 'create') this.state.pendingOps[path] = 'delete';
+        if (path.startsWith(prefix) && this.inScope(path) && this.state.pendingOps[path] !== 'create') this.state.pendingOps[path] = 'delete';
       }
       for (const path of Object.keys(this.state.pendingOps)) {
         if (path.startsWith(prefix) && this.state.pendingOps[path] === 'create') delete this.state.pendingOps[path];
@@ -436,7 +442,6 @@ export class SyncEngine {
     }
     if (this.state.pendingOps[f.path] === 'create') delete this.state.pendingOps[f.path];
     else this.state.pendingOps[f.path] = 'delete';
-    delete this.state.snapshot[f.path];
     this.schedule();
   }
 
@@ -549,7 +554,7 @@ export class SyncEngine {
     for (const path of Object.keys(this.state.snapshot)) {
       if (seen.has(path) || this.exclude(path)) continue;
       delete this.state.snapshot[path];
-      if (this.state.noteIds[path] && !this.state.pendingOps[path]) {
+      if (this.inScope(path) && this.state.noteIds[path] && !this.state.pendingOps[path]) {
         this.state.pendingOps[path] = 'delete';
         count += 1;
       }
@@ -659,11 +664,13 @@ export class SyncEngine {
     if (f.stat.size > MAX_BLOB_BYTES) return { ok: false, reason: `larger than ${Math.round(MAX_BLOB_BYTES / 1048576)} MB` };
     const bytes = await this.app.vault.readBinary(f);
     const hash = await sha256(bytes);
-    if (this.state.baseHashes[noteId] === hash) return { ok: true };
+    const unchanged = this.state.baseHashes[noteId] === hash;
+    if (unchanged && !this.wanted.has(f.path)) return { ok: true };
     const res = await this.api.putBlob(f.path, bytes, noteId, force ? null : this.state.baseHashes[noteId] ?? '');
     if ('error' in res) return { ok: false, reason: res.error };
     if ('tooLarge' in res) return { ok: false, reason: res.tooLarge || 'too large for the server' };
-    if ('conflict' in res) return { ok: await this.takeServerBlob(f.path, f), reason: 'conflict' };
+    if ('conflict' in res) return { ok: await this.takeServerBlob(f.path), reason: 'conflict' };
+    this.wanted.delete(f.path);
     this.state.baseHashes[noteId] = res.hash;
     return { ok: true };
   }
@@ -829,8 +836,15 @@ export class SyncEngine {
     if (ch.op === 'rename') return this.applyRename(ch);
     const path = ch.path;
     if (!this.inScope(path)) return;
-    if (ch.seq <= (this.seenSeq.get(path) ?? 0)) return;
     const existing = this.app.vault.getAbstractFileByPath(path);
+    if (ch.missing) {
+      if (existing instanceof TFile && (await this.localHash(existing)) === ch.hash) {
+        this.sendAgain(path);
+        this.schedule();
+      }
+      return;
+    }
+    if (ch.seq <= (this.seenSeq.get(path) ?? 0)) return;
     if (ch.op === 'delete') {
       if (!(existing instanceof TFile)) {
         await this.forgetNote(path);
@@ -895,21 +909,23 @@ export class SyncEngine {
     delete this.state.pendingOps[path];
   }
 
+  private sendAgain(path: string) {
+    this.wanted.add(path);
+    this.state.pendingOps[path] ??= 'modify';
+  }
+
   private async applyBlob(ch: Change, existing: TAbstractFile | null) {
     const noteId = this.noteIdFor(ch.path);
     if (existing instanceof TFile) {
       const localHash = await this.localHash(existing);
       if (ch.hash && localHash === ch.hash) {
         this.state.baseHashes[noteId] = ch.hash;
+        this.wanted.delete(ch.path);
         delete this.state.pendingOps[ch.path];
         return;
       }
-      if (this.state.pendingOps[ch.path] || localHash !== this.state.baseHashes[noteId]) {
-        await this.takeServerBlob(ch.path, existing);
-        return;
-      }
     } else if (this.state.pendingOps[ch.path] === 'delete') return;
-    await this.takeServerBlob(ch.path, null);
+    await this.takeServerBlob(ch.path);
   }
 
   private async applyRename(ch: Change) {
@@ -945,11 +961,7 @@ export class SyncEngine {
       return;
     }
     if (ch.kind === 'blob') {
-      const blob = await this.api.getBlob(to);
-      if (blob) {
-        await this.writeLocalBinary(to, blob.bytes);
-        this.state.baseHashes[this.noteIdFor(to)] = blob.hash;
-      }
+      await this.takeServerBlob(to);
       return;
     }
     const remote = await this.api.content(to);
@@ -996,6 +1008,7 @@ export class SyncEngine {
           this.state.baseHashes[noteId] = entry.hash;
         }
         delete this.state.pendingOps[entry.path];
+        if (entry.missing) this.sendAgain(entry.path);
         this.rememberSnapshot(f);
         continue;
       }
@@ -1010,9 +1023,8 @@ export class SyncEngine {
     await this.pull(toPull);
     for (const entry of toMerge) {
       if (this.isBound(entry.path)) continue;
-      const f = this.app.vault.getAbstractFileByPath(entry.path);
       if (!isNotePath(entry.path)) {
-        await this.takeServerBlob(entry.path, f instanceof TFile ? f : null);
+        await this.takeServerBlob(entry.path);
         continue;
       }
       const remote = await this.api.content(entry.path);
@@ -1045,12 +1057,7 @@ export class SyncEngine {
       }
     });
     await parallel(blobs, PULL_CONCURRENCY, async (entry) => {
-      const blob = await this.api.getBlob(entry.path);
-      if (blob) {
-        await this.writeLocalBinary(entry.path, blob.bytes);
-        this.state.baseHashes[this.noteIdFor(entry.path)] = blob.hash;
-        delete this.state.pendingOps[entry.path];
-      }
+      await this.takeServerBlob(entry.path);
       this.tick();
     });
   }
